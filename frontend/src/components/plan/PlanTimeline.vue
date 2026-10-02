@@ -192,13 +192,15 @@ const query = ref('')
 const q = computed(() => query.value.trim().toLowerCase())
 const matches = (t: TaskResult) => !q.value || t.name.toLowerCase().includes(q.value) || projectName(t.projectId).toLowerCase().includes(q.value)
 
-/** A stretch inside a task where one of its teams has nobody on it because the team is fully booked. */
+/** A stretch where one of a task's teams has nobody on it although the task could run: waiting to start, or paused. */
 interface Gap { fromDay: number; toDay: number }
+/** One per team in every task row, in team order, so a team is always on the same line; empty when it has no part. */
 interface Lane { group: Group; segs: Seg[]; gaps: Gap[] }
 
-function gapsOf(segs: Seg[], startDay: number | null): Gap[] {
+/** Gaps of one team's part: from the day the task could start to the team's first people, and between its stretches. */
+function gapsOf(segs: Seg[], readyDay: number | null): Gap[] {
   const out: Gap[] = []
-  if (startDay !== null && segs.length && segs[0].fromDay > startDay) out.push({ fromDay: startDay, toDay: segs[0].fromDay - 1 })
+  if (readyDay !== null && segs.length && segs[0].fromDay > readyDay) out.push({ fromDay: readyDay, toDay: segs[0].fromDay - 1 })
   for (let i = 0; i + 1 < segs.length; i++) {
     if (segs[i + 1].fromDay > segs[i].toDay + 1) out.push({ fromDay: segs[i].toDay + 1, toDay: segs[i + 1].fromDay - 1 })
   }
@@ -233,11 +235,11 @@ const rows = computed<Row[]>(() => {
       out.push({ kind: 'project', id: p.projectId, project: p, color, count: tasks.length, height: 42 })
       if (collapsed.value.has(p.projectId) && !q.value) continue
       for (const t of tasks) {
+        const wait = ready.value.get(t.taskId)
         const lanes = groups.value.map(g => {
           const segs = merge(t.allocations, g.id)
-          return { group: g, segs, gaps: gapsOf(segs, t.startDay) }
-        }).filter(l => l.segs.length)
-        const wait = ready.value.get(t.taskId)
+          return { group: g, segs, gaps: gapsOf(segs, wait?.readyDay ?? t.startDay) }
+        })
         out.push({ kind: 'task', id: t.taskId, task: t, color, lanes, wait, height: Math.max(38, 10 + lanes.length * LANE_H) })
       }
     }
@@ -303,8 +305,11 @@ const parallelOf = (t: TaskResult) => docTask(t.taskId)?.parallelPct ?? props.do
 const names = (list: string[], max = 3) =>
   list.length <= max ? list.join(', ') : `${list.slice(0, max).join(', ')} and ${list.length - max} more`
 
-function segLabel(s: Seg) {
+/** The people on a stretch; the first stretch of a team also names the team when there is room. */
+function segLabel(s: Seg, team?: string) {
   const w = segEnd(s) - x(s.from)
+  const named = team && `${team} · ${people(s.fte)}`
+  if (named && w >= named.length * 7 + 16) return named
   if (w >= 76) return people(s.fte)
   if (w >= 18) return peopleShort(s.fte)
   return ''
@@ -398,7 +403,7 @@ function onTaskClick(id: string) {
 
 function onBodyClick(e: MouseEvent) {
   if (dragMoved) return
-  if (!(e.target as HTMLElement).closest('.tl-task-span, .tl-label-task, .tl-wait, .tl-seg, .tl-label-teamtask, .stack-part, .tl-span')) {
+  if (!(e.target as HTMLElement).closest('.tl-task-span, .tl-label-task, .tl-gap, .tl-seg, .tl-label-teamtask, .stack-part, .tl-span')) {
     pick(null)
   }
 }
@@ -459,24 +464,12 @@ function taskTip(e: MouseEvent, t: TaskResult, focusGroup?: string): Tip {
   return { x: e.clientX, y: e.clientY, title: t.name, subtitle: projectName(t.projectId), color: projectColor(t.projectId), lines, foot }
 }
 
-function waitTip(e: MouseEvent, t: TaskResult, r: Readiness): Tip {
-  const lines: TipLine[] = [
-    { label: 'Can start', text: readyText(r) },
-    { label: 'Starts', text: `${formatDate(t.start)}, ${plural(r.waited, 'working day')} later`, strong: true },
-    { label: 'Why', text: `${names(r.busyTeams)} ${r.busyTeams.length === 1 ? 'was' : 'were'} fully booked`, warn: true },
-  ]
-  if (r.busyWith.length) lines.push({ label: 'Busy with', text: names(r.busyWith, 5) })
-  return {
-    x: e.clientX, y: e.clientY, title: `${t.name}: waiting`, color: projectColor(t.projectId), lines,
-    foot: 'Tasks higher in the list, or in a higher-priority project, get people first.',
-  }
-}
-
-function gapTip(e: MouseEvent, t: TaskResult, group: Group, gap: Gap): Tip {
+function gapTip(e: MouseEvent, t: TaskResult, group: Group, gap: Gap, r?: Readiness): Tip {
   const days = gap.toDay - gap.fromDay + 1
   const others = busyWith(props.result, [group.id], gap.fromDay, gap.toDay, t.taskId)
-  const started = t.startDay !== null && gap.fromDay > t.startDay
+  const started = isPause(t, group, gap)
   const lines: TipLine[] = [
+    ...(!started && r ? [{ label: 'Can start', text: readyText(r) }] : []),
     { label: 'When', text: `${formatDate(dateOfDay(gap.fromDay))} – ${formatDate(dateOfDay(gap.toDay))} · ${plural(days, 'working day')}`, strong: true },
     { label: 'Why', text: `${group.name || 'The team'} was fully booked`, warn: true },
   ]
@@ -485,6 +478,17 @@ function gapTip(e: MouseEvent, t: TaskResult, group: Group, gap: Gap): Tip {
     x: e.clientX, y: e.clientY, title: `${t.name}: ${group.name || 'team'} ${started ? 'paused' : 'not started yet'}`,
     color: projectColor(t.projectId), lines, foot: 'Tasks higher in the list, or in a higher-priority project, get people first.',
   }
+}
+
+/** A gap after the team's first people (paused), rather than before them (waiting to start). */
+const isPause = (t: TaskResult, group: Group, gap: Gap) =>
+  t.allocations.some(a => a.groupId === group.id && a.toDay < gap.fromDay)
+
+function gapText(row: Extract<Row, { kind: 'task' }>, lane: Lane, gap: Gap) {
+  const days = gap.toDay - gap.fromDay + 1
+  const w = x(dateOfDay(gap.toDay + 1)) - x(dateOfDay(gap.fromDay))
+  if (w < 64) return ''
+  return `${isPause(row.task, lane.group, gap) ? 'paused' : 'waits'} ${days} d`
 }
 
 function projectTip(e: MouseEvent, p: ProjectResult): Tip {
@@ -525,7 +529,7 @@ function onTaskMove(e: MouseEvent, row: Extract<Row, { kind: 'task' }>) {
   const groupId = target.closest<HTMLElement>('[data-group]')?.dataset.group
   const lane = row.lanes.find(l => l.group.id === groupId)
   const gap = target.dataset.gap !== undefined ? lane?.gaps[Number(target.dataset.gap)] : undefined
-  tip.value = lane && gap ? gapTip(e, row.task, lane.group, gap) : taskTip(e, row.task, groupId)
+  tip.value = lane && gap ? gapTip(e, row.task, lane.group, gap, row.wait) : taskTip(e, row.task, groupId)
 }
 
 function onTeamMove(e: MouseEvent, load: GroupLoad) {
@@ -1070,15 +1074,13 @@ const overviewMarks = computed(() => [
                 <span class="name" :class="{ bad: !row.task.finished }">{{ row.task.name }}</span>
                 <span v-if="markOf(row.id)?.text" class="tl-badge" :data-tone="markOf(row.id)!.tone">{{ markOf(row.id)!.text }}</span>
                 <span class="lanes">
-                  <span v-for="l in row.lanes" :key="l.group.id" class="lane-name">{{ l.group.name }}</span>
+                  <span v-for="l in row.lanes" :key="l.group.id" class="lane-name" :class="{ none: !l.segs.length }">{{ l.group.name }}</span>
                 </span>
               </div>
               <div class="tl-track" @mouseenter="hovered = row.id" @mouseleave="hovered = null; tip = null">
-                <div v-if="row.wait?.waited && row.task.start" class="tl-wait"
-                     :style="{ left: `${x(row.wait.ready)}px`, width: `${x(row.task.start) - x(row.wait.ready)}px`, '--c': row.color }"
-                     @mousemove="tip = waitTip($event, row.task, row.wait)">
-                  <span v-if="x(row.task.start) - x(row.wait.ready) >= 64">waits {{ row.wait.waited }} d</span>
-                </div>
+                <template v-if="row.lanes.length > 1">
+                  <div v-for="(l, li) in row.lanes" :key="l.group.id" class="tl-band" :style="{ top: `${7 + li * LANE_H}px` }" />
+                </template>
                 <div v-if="row.task.start && row.task.end" class="tl-task-span" :class="{ marked: markOf(row.id) }"
                      :data-tone="markOf(row.id)?.tone"
                      :style="{ left: `${x(row.task.start)}px`, width: `${xEnd(row.task.end) - x(row.task.start)}px`, borderColor: row.color }"
@@ -1088,10 +1090,12 @@ const overviewMarks = computed(() => [
                        :style="{ top: `${4 + li * LANE_H}px` }">
                     <div v-for="(s, si) in l.segs" :key="si" class="tl-seg"
                          :style="{ left: `${x(s.from) - x(row.task.start)}px`, width: `${segEnd(s) - x(s.from)}px`, background: row.color }">
-                      {{ segLabel(s) }}
+                      {{ segLabel(s, si === 0 && row.lanes.length > 1 ? l.group.name : undefined) }}
                     </div>
                     <div v-for="(g, gi) in l.gaps" :key="`g${gi}`" class="tl-gap" :data-gap="gi"
-                         :style="{ left: `${x(dateOfDay(g.fromDay)) - x(row.task.start)}px`, width: `${x(dateOfDay(g.toDay + 1)) - x(dateOfDay(g.fromDay))}px`, '--c': row.color }" />
+                         :style="{ left: `${x(dateOfDay(g.fromDay)) - x(row.task.start)}px`, width: `${x(dateOfDay(g.toDay + 1)) - x(dateOfDay(g.fromDay))}px`, '--c': row.color }">
+                      {{ gapText(row, l, g) }}
+                    </div>
                   </div>
                 </div>
                 <span v-if="row.task.deadline" class="tl-deadline small" :class="{ late: row.task.lateDays }"
@@ -1343,7 +1347,7 @@ const overviewMarks = computed(() => [
 .arrow-head { fill: var(--p-text-color); opacity: 0.8; }
 
 .tl-row { display: flex; position: relative; border-bottom: 1px solid color-mix(in srgb, var(--p-content-border-color) 60%, transparent); }
-.tl-row.dim .tl-task-span, .tl-row.dim .tl-wait, .tl-row.dim .tl-seg, .tl-row.dim .tl-label .name { opacity: 0.3; }
+.tl-row.dim .tl-task-span, .tl-row.dim .tl-gap, .tl-row.dim .tl-seg, .tl-row.dim .tl-label .name { opacity: 0.3; }
 .tl-row.focus .tl-label { background: var(--p-highlight-background); }
 .tl-row.focus .tl-task-span { box-shadow: 0 0 0 2px color-mix(in srgb, var(--p-primary-color) 40%, transparent); }
 .tl-label {
@@ -1400,8 +1404,19 @@ const overviewMarks = computed(() => [
 :global(.app-dark) [data-tone='better'] { --tone: var(--p-green-400); }
 :global(.app-dark) [data-tone='worse'] { --tone: var(--p-red-400); }
 .tl-task-span.marked, .tl-span.marked { outline: 2px solid var(--tone); outline-offset: 2px; }
-.tl-label-task .lanes { display: flex; flex-direction: column; padding-top: 4px; }
+.tl-label-task .lanes { display: flex; flex-direction: column; padding-top: 6px; }
 .lane-name { height: 24px; line-height: 22px; font-size: 0.8rem; color: var(--p-text-muted-color); text-align: right; white-space: nowrap; }
+.lane-name.none { opacity: 0.4; }
+/* A faint line per team across the whole row, so each team's bars can be followed back to its name. */
+.tl-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 21px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--p-text-color) 3.5%, transparent);
+  pointer-events: none;
+}
 .tl-label-teamtask { padding-left: 34px; cursor: pointer; }
 .tl-label-teamtask .meta { max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 .dot { width: 11px; height: 11px; border-radius: 50%; flex: none; }
@@ -1426,28 +1441,18 @@ const overviewMarks = computed(() => [
   background: color-mix(in srgb, var(--p-text-color) 4%, transparent);
   cursor: pointer;
 }
-.tl-wait {
-  position: absolute;
-  top: 6px;
-  bottom: 6px;
-  border-radius: 6px 0 0 6px;
-  border: 1.5px dashed color-mix(in srgb, var(--c) 70%, transparent);
-  border-right: none;
-  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 18%, transparent) 0 5px, transparent 5px 10px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.8rem;
-  color: var(--p-text-muted-color);
-  white-space: nowrap;
-  overflow: hidden;
-  cursor: help;
-}
 .tl-lane { position: absolute; left: 0; right: 0; height: 21px; }
 .tl-gap {
   position: absolute;
   top: 3px;
   height: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  color: var(--p-text-muted-color);
   border-top: 1.5px dashed color-mix(in srgb, var(--c) 70%, transparent);
   border-bottom: 1.5px dashed color-mix(in srgb, var(--c) 70%, transparent);
   background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 22%, transparent) 0 4px, transparent 4px 8px);

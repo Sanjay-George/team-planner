@@ -462,6 +462,7 @@ flowchart TD
   - "Parallel by default" next to the start date (and in the what-if).
   - Max-people tooltip: "30 person-days with 2 people at 90% parallel: Dev's part takes at least 17 working days and uses 34 person-days of the team's time. Longer when fewer people are free."
   - Timeline as before step 5: people per team over time, hatched waits and pauses ("the team was fully booked"), plus the team time used at the parallel share.
+  - Timeline "By project" (user feedback: "the team is not really clear"): every task row has a lane for every team, in the same order, with the team names lined up beside the lanes (dimmed when the team has no part) and a faint band across the row per team. Waits and pauses sit in the team's own lane ("waits 14 d", "paused 9 d"), each with its own tooltip. A team's first bar names the team when it fits ("Backend · 1 person").
 - **Replaces lockstep pacing**, which still shared capacity in fractions.
 - **Rolling back** — `git revert` both commits, then undo V4 by hand (V5 only changes values), because Flyway won't run once it is applied:
   `ALTER TABLE task_demand RENAME COLUMN people_fte TO max_alloc_fte; ALTER TABLE scenario DROP COLUMN parallel_pct; ALTER TABLE task DROP COLUMN parallel_pct; DELETE FROM flyway_schema_history WHERE version IN ('4', '5');` (the rounded values stay rounded).
@@ -666,6 +667,7 @@ flowchart LR
 - [x] Sample plan ends 1 Feb 2027 (fixed crews: 18 Feb; M1 fractions: 22 Jan). Dev has 2 of 2 busy until January; "Frontend build" runs with 1 person 28 Oct – 24 Nov, then 2 people to 2 Dec, using 32 person-days at 90% parallel. A paused team shows "Dev was fully booked" with the tasks it was busy with.
 - [x] Typing 1.5 max people blocks the save with "Use whole people"; undo restores it.
 - [x] Tasks table columns read Task, team columns, Parallel %, Deadline, Waits for; empty Parallel % cells show 80 greyed.
+- [x] "master.ing scaled up", By project: every task row shows Frontend and Backend lanes, names centred on their lanes; "PSB - Platform Integration" shows "Frontend not started yet" (14 working days), "Backend not started yet" (11) and "Backend paused" (9), each naming what the team was busy with.
 - [ ] Real data: re-plan "master.ing scaled up" and check that teams stay busy and the plan reads as staffable.
 
 **M2.1 review fixes**
