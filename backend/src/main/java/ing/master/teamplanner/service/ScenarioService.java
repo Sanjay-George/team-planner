@@ -42,7 +42,7 @@ public class ScenarioService {
     public List<ScenarioSummary> list() {
         Map<UUID, Long> projectCounts = counts("select p.scenarioId, count(p) from Project p group by p.scenarioId");
         Map<UUID, Long> taskCounts = counts("select t.scenarioId, count(t) from Task t group by t.scenarioId");
-        List<Scenario> scenarios = Scenario.list("order by updatedAt desc");
+        List<Scenario> scenarios = Scenario.list("whatIfOf is null order by updatedAt desc");
         return scenarios.stream().map(s -> new ScenarioSummary(s.id, s.name, s.startDate, s.parentId, s.updatedAt,
                 projectCounts.getOrDefault(s.id, 0L).intValue(), taskCounts.getOrDefault(s.id, 0L).intValue()))
                 .toList();
@@ -125,12 +125,36 @@ public class ScenarioService {
     @Transactional
     public ScenarioDoc cloneScenario(UUID id, String name) {
         ScenarioDoc src = get(id);
+        return get(insert(copyOf(src, name == null || name.isBlank() ? src.name() + " (copy)" : name, id), id));
+    }
+
+    @Transactional
+    public ScenarioDoc whatIf(UUID id) {
+        Scenario s = Scenario.find("whatIfOf", id).firstResult();
+        if (s == null) {
+            throw new NotFoundException("No what-if yet");
+        }
+        return get(s.id);
+    }
+
+    /** A copy with the same keys, so plans can be matched task by task. Replaces the existing what-if. */
+    @Transactional
+    public ScenarioDoc createWhatIf(UUID id) {
+        ScenarioDoc src = get(id);
+        Scenario.delete("whatIfOf", id);
+        em.flush();
+        UUID copyId = insert(copyOf(src, "What if", null), null);
+        Scenario.<Scenario>findById(copyId).whatIfOf = id;
+        return get(copyId);
+    }
+
+    /** {@code src} with new ids and the same keys. */
+    private static ScenarioDoc copyOf(ScenarioDoc src, String name, UUID parentId) {
         Map<UUID, UUID> remap = new HashMap<>();
         src.groups().forEach(g -> remap.put(g.id(), UUID.randomUUID()));
         src.projects().forEach(p -> remap.put(p.id(), UUID.randomUUID()));
         src.tasks().forEach(t -> remap.put(t.id(), UUID.randomUUID()));
-        ScenarioDoc copy = new ScenarioDoc(null,
-                name == null || name.isBlank() ? src.name() + " (copy)" : name, src.startDate(), id, 0, null,
+        return new ScenarioDoc(null, name, src.startDate(), parentId, 0, null,
                 src.groups().stream().map(g -> new GroupDto(remap.get(g.id()), g.key(), g.name(), g.capacity()))
                         .toList(),
                 src.projects().stream().map(p -> new ProjectDto(remap.get(p.id()), p.key(), p.name(), p.priority(),
@@ -140,7 +164,6 @@ public class ScenarioService {
                         t.demands().stream().map(d -> new DemandDto(remap.get(d.groupId()), d.effort(),
                                 d.maxAlloc())).toList(),
                         t.dependsOn().stream().map(remap::get).toList(), t.deadline())).toList());
-        return get(insert(copy, id));
     }
 
     @Transactional

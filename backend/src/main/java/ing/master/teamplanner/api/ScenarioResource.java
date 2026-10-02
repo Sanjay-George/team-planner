@@ -11,11 +11,9 @@ import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
-import jakarta.ws.rs.QueryParam;
 
 import ing.master.teamplanner.api.Dtos.CloneScenario;
 import ing.master.teamplanner.api.Dtos.CreateScenario;
-import ing.master.teamplanner.api.Dtos.MarginalBatch;
 import ing.master.teamplanner.api.Dtos.RunSummary;
 import ing.master.teamplanner.api.Dtos.ScenarioDoc;
 import ing.master.teamplanner.api.Dtos.ScenarioSummary;
@@ -75,18 +73,26 @@ public class ScenarioResource {
     @POST
     @Path("/{id}/solve")
     public Map<String, UUID> solve(@PathParam("id") UUID id, SolveRequest req) {
-        return Map.of("runId", solver.solve(id, req, null, null));
-    }
-
-    @POST
-    @Path("/{id}/marginal")
-    public MarginalBatch marginal(@PathParam("id") UUID id) {
-        return solver.marginal(id);
+        return Map.of("runId", solver.solve(id, req));
     }
 
     @GET
     @Path("/{id}/runs")
-    public List<RunSummary> runs(@PathParam("id") UUID id, @QueryParam("batchId") UUID batchId) {
-        return solver.list(id, batchId);
+    public List<RunSummary> runs(@PathParam("id") UUID id) {
+        return solver.list(id);
+    }
+
+    /** The scenario's what-if, or 404 when it has none. */
+    @GET
+    @Path("/{id}/what-if")
+    public ScenarioDoc whatIf(@PathParam("id") UUID id) {
+        return scenarios.whatIf(id);
+    }
+
+    /** Creates the what-if as a copy of the scenario, replacing any existing one ("start over"). */
+    @POST
+    @Path("/{id}/what-if")
+    public ScenarioDoc createWhatIf(@PathParam("id") UUID id) {
+        return scenarios.createWhatIf(id);
     }
 }

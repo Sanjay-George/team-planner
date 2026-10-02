@@ -35,7 +35,7 @@ async function run(action: () => Promise<string>, query?: Record<string, string>
 const menu = ref<InstanceType<typeof Menu>>()
 const menuFor = ref<ScenarioSummary | null>(null)
 const menuItems = [
-  { label: 'Copy for what-if', icon: 'pi pi-copy', command: () => menuFor.value && run(() => list.copy(menuFor.value!)) },
+  { label: 'Make a copy', icon: 'pi pi-copy', command: () => menuFor.value && run(() => list.copy(menuFor.value!)) },
   { separator: true },
   { label: 'Delete…', icon: 'pi pi-trash', class: 'danger', command: () => menuFor.value && askDelete(menuFor.value) },
 ]

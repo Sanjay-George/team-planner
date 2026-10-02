@@ -19,10 +19,8 @@ export interface ScenarioSummary {
   id: string; name: string; startDate: string; parentId: string | null
   updatedAt: string; projectCount: number; taskCount: number
 }
-export interface Overrides { capacityDelta: Record<string, number> }
 export interface RunSummary {
-  id: string; scenarioId: string; batchId: string | null; label: string | null
-  status: 'SOLVING' | 'DONE' | 'FAILED'; score: string | null; overrides: Overrides | null
+  id: string; scenarioId: string; status: 'SOLVING' | 'DONE' | 'FAILED'; score: string | null
   startedAt: string; finishedAt: string | null; stale: boolean; endDate: string | null
 }
 export interface AllocSegment { groupId: string; from: string; to: string; fromDay: number; toDay: number; fte: number }
@@ -43,7 +41,6 @@ export interface PlanResult {
   tasks: TaskResult[]; projects: ProjectResult[]; groups: GroupLoad[]
 }
 export interface RunDetail { run: RunSummary; result: PlanResult | null; error: string | null }
-export interface MarginalBatch { batchId: string; warmStartRunId: string | null; runs: { runId: string; label: string }[] }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public errors: string[] = []) {
@@ -80,11 +77,21 @@ export const api = {
   saveScenario: (doc: ScenarioDoc) => call<ScenarioDoc>('PUT', `/scenarios/${doc.id}`, doc),
   deleteScenario: (id: string) => call<void>('DELETE', `/scenarios/${id}`),
   cloneScenario: (id: string, name: string) => call<ScenarioDoc>('POST', `/scenarios/${id}/clone`, { name }),
-  solve: (id: string, overrides?: Overrides, warmStartRunId?: string) =>
-    call<{ runId: string }>('POST', `/scenarios/${id}/solve`, { overrides, warmStartRunId }),
-  marginal: (id: string) => call<MarginalBatch>('POST', `/scenarios/${id}/marginal`),
-  listRuns: (id: string, batchId?: string) =>
-    call<RunSummary[]>('GET', `/scenarios/${id}/runs${batchId ? `?batchId=${batchId}` : ''}`),
+  /** {@code warmStartRunId}: start from that run's task order (matched by task key). */
+  solve: (id: string, warmStartRunId?: string) =>
+    call<{ runId: string }>('POST', `/scenarios/${id}/solve`, { warmStartRunId }),
+  listRuns: (id: string) => call<RunSummary[]>('GET', `/scenarios/${id}/runs`),
+  /** The scenario's what-if, or null when it has none. */
+  getWhatIf: async (id: string) => {
+    try {
+      return await call<ScenarioDoc>('GET', `/scenarios/${id}/what-if`)
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null
+      throw e
+    }
+  },
+  /** A fresh copy of the scenario as its what-if, replacing the old one. */
+  createWhatIf: (id: string) => call<ScenarioDoc>('POST', `/scenarios/${id}/what-if`),
   getRun: (runId: string) => call<RunDetail>('GET', `/runs/${runId}`),
   stopRun: (runId: string) => call<void>('DELETE', `/runs/${runId}`),
 }

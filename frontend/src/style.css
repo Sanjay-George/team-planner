@@ -17,37 +17,5 @@ body {
 a { color: var(--p-primary-color); }
 h1, h2, h3, h4 { color: var(--p-text-color); }
 
-/* The What-if tab is still the M1 markup (replaced in M2.2); give it readable defaults. */
-.legacy-tab table { border-collapse: collapse; margin: 8px 0 16px; background: var(--p-content-background); }
-.legacy-tab th, .legacy-tab td {
-  border: 1px solid var(--p-content-border-color);
-  padding: 6px 10px;
-  text-align: left;
-  vertical-align: top;
-}
-.legacy-tab th { background: var(--p-content-hover-background); color: var(--p-text-muted-color); font-weight: 600; }
-.legacy-tab button {
-  font: inherit;
-  padding: 6px 14px;
-  margin-right: 6px;
-  border-radius: 6px;
-  border: 1px solid var(--p-primary-color);
-  background: var(--p-primary-color);
-  color: var(--p-primary-contrast-color);
-  cursor: pointer;
-}
-.legacy-tab button:disabled { opacity: 0.5; cursor: default; }
-.legacy-tab select {
-  font: inherit;
-  padding: 5px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--p-content-border-color);
-  background: var(--p-content-background);
-  color: var(--p-text-color);
-}
-.legacy-tab .errors, .legacy-tab .bad { color: var(--p-red-500); }
-.legacy-tab .good { color: var(--p-green-600); }
-.legacy-tab .muted { color: var(--p-text-muted-color); }
-
 /* Destructive menu items (teleported, so not reachable from scoped styles). */
 .p-menu .danger .p-menu-item-label, .p-menu .danger .p-menu-item-icon { color: var(--p-red-500); }

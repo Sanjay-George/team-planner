@@ -42,22 +42,12 @@ public final class Dtos {
     public record CloneScenario(String name) {
     }
 
-    /** {@code capacityDelta}: group id to FTE added (may be negative) for this run only. */
-    public record Overrides(Map<UUID, BigDecimal> capacityDelta) {
+    /** {@code warmStartRunId}: start from that run's task order, of this scenario or its original. */
+    public record SolveRequest(UUID warmStartRunId) {
     }
 
-    public record SolveRequest(Overrides overrides, UUID warmStartRunId) {
-    }
-
-    public record RunRef(UUID runId, String label) {
-    }
-
-    public record MarginalBatch(UUID batchId, UUID warmStartRunId, List<RunRef> runs) {
-    }
-
-    public record RunSummary(UUID id, UUID scenarioId, UUID batchId, String label, String status, String score,
-                             Overrides overrides, Instant startedAt, Instant finishedAt, boolean stale,
-                             LocalDate endDate) {
+    public record RunSummary(UUID id, UUID scenarioId, String status, String score, Instant startedAt,
+                             Instant finishedAt, boolean stale, LocalDate endDate) {
     }
 
     public record RunDetail(RunSummary run, PlanResult result, String error) {

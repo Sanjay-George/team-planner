@@ -22,12 +22,7 @@ public class SolveRun extends PanacheEntityBase {
     public UUID id;
     @Column(name = "scenario_id")
     public UUID scenarioId;
-    @Column(name = "batch_id")
-    public UUID batchId;
-    public String label;
     public String status;
-    @ColumnTransformer(write = "?::jsonb")
-    public String overrides;
     @Column(name = "input_snapshot")
     @ColumnTransformer(write = "?::jsonb")
     public String inputSnapshot;

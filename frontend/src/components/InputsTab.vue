@@ -1,18 +1,22 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, inject, nextTick, ref } from 'vue'
 import Listbox from 'primevue/listbox'
 import type { MenuItem } from 'primevue/menuitem'
 import Message from 'primevue/message'
 import Popover from 'primevue/popover'
 import { useToast } from 'primevue/usetoast'
-import { uuid, type Group, type Task } from '../api'
-import { formatNumber, PROJECT_COLORS } from '../lib/format'
+import { uuid, type Group, type ScenarioDoc, type Task } from '../api'
+import { baseline as baselineOf } from '../lib/diff'
+import { formatDate, formatNumber, PROJECT_COLORS } from '../lib/format'
 import { daysCol, dependentsOf, issueKey, maxCol, type Issue, type Table } from '../lib/validate'
-import { useScenario } from '../store'
+import { scenarioStoreKey, useScenario } from '../store'
 import DataGrid from './grid/DataGrid.vue'
 import type { GridApi, GridColumn, GridRow, MoveTarget } from './grid/types'
 
-const store = useScenario()
+/** {@code baseline}: the original of a what-if; cells that differ from it are marked. */
+const props = defineProps<{ baseline?: ScenarioDoc | null }>()
+
+const store = inject(scenarioStoreKey, null) ?? useScenario()
 const toast = useToast()
 const doc = computed(() => store.doc!)
 
@@ -43,6 +47,66 @@ function reorder<T extends { id: string }>(list: T[], ids: Set<string>, beforeId
   const at = beforeId ? rest.findIndex(x => x.id === beforeId) : -1
   rest.splice(at < 0 ? rest.length : at, 0, ...moving)
   return rest
+}
+
+// ---- Differences from the original (what-if only) ----
+
+const base = computed(() => (props.baseline ? baselineOf(props.baseline) : null))
+const NEW_ROW = 'New in the what-if'
+const was = (v: string) => `Original: ${v || 'empty'}`
+const numText = (v: number | null | undefined) => (v === null || v === undefined ? '' : formatNumber(v))
+
+function groupChanged(row: GridRow, col: GridColumn) {
+  const g = base.value && groupById(row.id)
+  if (!g) return undefined
+  const o = base.value!.groups.get(g.key)
+  if (!o) return NEW_ROW
+  if (col.key === 'name' && o.name !== g.name) return was(o.name)
+  if (col.key === 'capacity' && o.capacity !== g.capacity) return was(numText(o.capacity))
+  return undefined
+}
+
+function projectChanged(row: GridRow, col: GridColumn) {
+  const p = base.value && projectById(row.id)
+  if (!p) return undefined
+  const o = base.value!.projects.get(p.key)
+  if (!o) return NEW_ROW
+  if (col.key === 'name' && o.name !== p.name) return was(o.name)
+  if (col.key === 'priority' && o.priority !== p.priority) return was(`P${o.priority}`)
+  if (col.key === 'deadline' && o.deadline !== p.deadline) return was(formatDate(o.deadline))
+  if (col.key === 'earliestStart' && o.earliestStart !== p.earliestStart) return was(formatDate(o.earliestStart))
+  return undefined
+}
+
+function taskChanged(row: GridRow, col: GridColumn) {
+  const bl = base.value
+  const t = bl && taskById.value.get(row.id)
+  if (!t) return undefined
+  const o = bl!.tasks.get(t.key)
+  if (!o) return NEW_ROW
+  const keyOf = (id: string) => doc.value.groups.find(g => g.id === id)?.key ?? doc.value.tasks.find(x => x.id === id)?.key
+    ?? doc.value.projects.find(p => p.id === id)?.key
+  if (col.key === 'name') {
+    if (bl!.keyOf.get(o.projectId) !== keyOf(t.projectId)) {
+      return `Original project: ${bl!.doc.projects.find(p => p.id === o.projectId)?.name ?? '?'}`
+    }
+    return o.name !== t.name ? was(o.name) : undefined
+  }
+  if (col.key === 'deadline') return o.deadline !== t.deadline ? was(formatDate(o.deadline)) : undefined
+  if (col.key === 'deps') {
+    const mine = t.dependsOn.map(id => keyOf(id)).sort().join()
+    const theirs = o.dependsOn.map(id => bl!.keyOf.get(id)).sort().join()
+    return mine !== theirs ? was(o.dependsOn.map(id => bl!.doc.tasks.find(x => x.id === id)?.name ?? '?').join(', ')) : undefined
+  }
+  const c = parseCol(col.key)
+  if (!c) return undefined
+  const og = bl!.groups.get(c.group.key)
+  const d = t.demands.find(x => x.groupId === c.group.id)
+  if (!og) return d ? 'This team is new in the what-if' : undefined
+  const od = o.demands.find(x => x.groupId === og.id)
+  const mineV = d ? (c.kind === 'days' ? d.effort : d.maxAlloc) : null
+  const theirsV = od ? (c.kind === 'days' ? od.effort : od.maxAlloc) : null
+  return mineV !== theirsV ? was(numText(theirsV)) : undefined
 }
 
 // ---- Teams ----
@@ -383,7 +447,7 @@ const tableIssues = computed(() => store.issues.filter(i => i.table !== 'scenari
           <h3>Teams</h3>
           <p>Who does the work, and how many people each team has.</p>
         </header>
-        <DataGrid ref="groupsGrid" label="Teams" :columns="groupColumns" :rows="groupRows" :get="getGroup"
+        <DataGrid ref="groupsGrid" :changed="base ? groupChanged : undefined" label="Teams" :columns="groupColumns" :rows="groupRows" :get="getGroup"
                   :set="setGroup" :error="errorOf" :create="createGroup" :remove="removeGroups" :move="moveGroups"
                   new-placeholder="Add a team" />
       </section>
@@ -392,7 +456,7 @@ const tableIssues = computed(() => store.issues.filter(i => i.table !== 'scenari
           <h3>Projects</h3>
           <p>Priority decides who goes first when teams are busy.</p>
         </header>
-        <DataGrid ref="projectsGrid" label="Projects" :columns="projectColumns" :rows="projectRows" :get="getProject"
+        <DataGrid ref="projectsGrid" :changed="base ? projectChanged : undefined" label="Projects" :columns="projectColumns" :rows="projectRows" :get="getProject"
                   :set="setProject" :error="errorOf" :create="createProject" :remove="removeProjects" :move="moveProjects"
                   new-placeholder="Add a project" />
       </section>
@@ -408,7 +472,7 @@ const tableIssues = computed(() => store.issues.filter(i => i.table !== 'scenari
         </p>
       </header>
       <p v-if="!doc.projects.length" class="empty">Add a project first; its tasks are listed here.</p>
-      <DataGrid v-else ref="tasksGrid" label="Tasks" :columns="taskColumns" :rows="taskRows" :get="getTask"
+      <DataGrid v-else ref="tasksGrid" :changed="base ? taskChanged : undefined" label="Tasks" :columns="taskColumns" :rows="taskRows" :get="getTask"
                 :set="setTask" :readonly="taskReadonly" :error="errorOf" :hint="taskHint" :copy-text="depsText"
                 :create="createTask" :remove="removeTasks" :move="moveTasks" :row-actions="taskActions" new-placeholder="Add a task" max-height="calc(100vh - 220px)"
                 @edit-custom="editCustom">

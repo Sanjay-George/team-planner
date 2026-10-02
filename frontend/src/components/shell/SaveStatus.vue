@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import Button from 'primevue/button'
-import { useScenario } from '../../store'
+import { useScenario, type ScenarioStore } from '../../store'
 
-const store = useScenario()
+const props = defineProps<{ store?: ScenarioStore }>()
+const store = props.store ?? useScenario()
 
 const problems = computed(() => store.issues.length || store.serverErrors.length)
 

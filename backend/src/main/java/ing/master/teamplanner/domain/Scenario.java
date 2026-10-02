@@ -20,6 +20,9 @@ public class Scenario extends PanacheEntityBase {
     public LocalDate startDate;
     @Column(name = "parent_id")
     public UUID parentId;
+    /** Set on a what-if: the scenario it is a what-if of. Hidden from the scenario list. */
+    @Column(name = "what_if_of")
+    public UUID whatIfOf;
     public int version;
     @Column(name = "created_at")
     public Instant createdAt;

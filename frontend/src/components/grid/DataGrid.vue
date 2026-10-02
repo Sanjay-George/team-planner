@@ -24,6 +24,8 @@ const props = defineProps<{
   error?: (row: GridRow, col: GridColumn) => string | undefined
   /** Tooltip for a cell without an error. */
   hint?: (row: GridRow, col: GridColumn) => string | undefined
+  /** Marks a cell that differs from a baseline (the what-if's original); the text is shown on hover. */
+  changed?: (row: GridRow, col: GridColumn) => string | undefined
   /** Clipboard text for 'custom' columns. */
   copyText?: (row: GridRow, col: GridColumn) => string
   /** Creates a row from a 'new' row with the typed name; returns the new row id. */
@@ -115,10 +117,16 @@ function cellClass(row: GridRow, ci: number) {
     'dg-selected': ri >= r1 && ri <= r2 && ci >= c1 && ci <= c2 && (r1 !== r2 || c1 !== c2),
     'dg-readonly': isReadonly(row, col, ci),
     'dg-error': row.kind !== 'new' && !!props.error?.(row, col),
+    'dg-changed': row.kind === 'data' && !!props.changed?.(row, col),
     'dg-num': col.type === 'number',
     'dg-sticky': col.sticky,
     'dg-has-grip': ci === 0 && !!props.move,
   }
+}
+
+function tipOf(row: GridRow, col: GridColumn) {
+  const parts = [props.changed?.(row, col), props.hint?.(row, col)].filter(Boolean)
+  return parts.length ? parts.join('\n') : undefined
 }
 
 function display(row: GridRow, col: GridColumn): string {
@@ -710,7 +718,7 @@ defineExpose<GridApi>({
               }"
               @dragover="onDragOver($event, row)" @drop="onDrop($event, row)" @contextmenu.prevent="openContextMenu($event, row)">
             <td v-for="(c, ci) in columns" :key="c.key" :data-row="row.id" :data-col="c.key"
-                :class="cellClass(row, ci)" :title="row.kind === 'new' ? undefined : error?.(row, c) ?? hint?.(row, c)"
+                :class="cellClass(row, ci)" :title="row.kind === 'new' ? undefined : error?.(row, c) ?? tipOf(row, c)"
                 @mousedown="onMouseDown($event, row, ci)" @mouseenter="onMouseEnter(row, ci)" @dblclick="startEdit()">
               <span v-if="ci === 0 && move && row.kind === 'data'" class="dg-grip" draggable="true" title="Drag to move"
                     @mousedown.stop @dragstart="onDragStart($event, row)" @dragend="onDragEnd">
@@ -805,6 +813,17 @@ td.dg-readonly { background: color-mix(in srgb, var(--p-content-hover-background
 td.dg-selected { background: color-mix(in srgb, var(--p-primary-color) 12%, var(--p-content-background)); }
 td.dg-active { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--p-primary-color) 45%, transparent); }
 .dg:focus-within td.dg-active { box-shadow: inset 0 0 0 2px var(--p-primary-color); }
+td.dg-changed { background: color-mix(in srgb, var(--p-amber-400) 22%, var(--p-content-background)); }
+td.dg-changed::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-style: solid;
+  border-width: 7px 7px 0 0;
+  border-color: var(--p-amber-500) transparent transparent transparent;
+}
+td.dg-selected.dg-changed { background: color-mix(in srgb, var(--p-primary-color) 14%, color-mix(in srgb, var(--p-amber-400) 22%, var(--p-content-background))); }
 td.dg-error { box-shadow: inset 0 0 0 1px var(--p-red-400); background: color-mix(in srgb, var(--p-red-500) 8%, var(--p-content-background)); }
 td.dg-error::after {
   content: '';

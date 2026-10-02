@@ -2,6 +2,12 @@ import type { PlanResult, ScenarioDoc } from '../../api'
 
 export const DAY_MS = 86_400_000
 
+/** Zoom and sideways scroll shared by two timelines; {@code from} is the timeline that changed it last. */
+export interface TimelineLink { px: number; left: number; preset: string | null; from: symbol | null }
+
+/** A badge on a task or project, e.g. "+3 d" (finishes 3 working days later than in the other plan). */
+export interface TimelineMark { text: string; tone: 'better' | 'worse' | 'changed' | 'new' | 'gone' }
+
 export const utc = (d: string) => {
   const [y, m, day] = d.split('-').map(Number)
   return Date.UTC(y, m - 1, day)

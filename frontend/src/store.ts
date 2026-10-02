@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, type InjectionKey } from 'vue'
 import { api, ApiError, type ScenarioDoc, type ScenarioSummary } from './api'
 import { todayIso } from './lib/format'
 import { validate } from './lib/validate'
@@ -62,8 +62,8 @@ function contentOf(d: ScenarioDoc) {
   return JSON.stringify({ name: d.name, startDate: d.startDate, groups: d.groups, projects: d.projects, tasks: d.tasks })
 }
 
-/** The open scenario, saved automatically shortly after each change, with undo/redo. */
-export const useScenario = defineStore('scenario', () => {
+/** An editable scenario, saved automatically shortly after each change, with undo/redo. */
+function scenarioStore() {
   const list = useScenarioList()
   const doc = ref<ScenarioDoc | null>(null)
   const savedContent = ref('')
@@ -99,6 +99,14 @@ export const useScenario = defineStore('scenario', () => {
 
   async function load(id: string) {
     set(await api.getScenario(id))
+  }
+
+  function clear() {
+    clearTimeout(saveTimer)
+    clearTimeout(historyTimer)
+    doc.value = null
+    savedContent.value = ''
+    state.value = 'saved'
   }
 
   watch(content, c => {
@@ -219,6 +227,15 @@ export const useScenario = defineStore('scenario', () => {
 
   return {
     doc, state, message, serverErrors, issues, dirty, canUndo, canRedo,
-    load, flush, retry: saveNow, undo, redo,
+    set, load, clear, flush, retry: saveNow, undo, redo,
   }
-})
+}
+
+/** The open scenario. */
+export const useScenario = defineStore('scenario', scenarioStore)
+/** The open scenario's what-if: a separate copy, edited and saved the same way. */
+export const useWhatIf = defineStore('whatIf', scenarioStore)
+
+export type ScenarioStore = ReturnType<typeof useScenario> | ReturnType<typeof useWhatIf>
+/** Which store the inputs grid edits; the open scenario unless a parent provides another. */
+export const scenarioStoreKey: InjectionKey<ScenarioStore> = Symbol('scenarioStore')

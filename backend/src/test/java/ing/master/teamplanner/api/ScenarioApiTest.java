@@ -4,9 +4,11 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -63,12 +65,61 @@ class ScenarioApiTest {
     }
 
     @Test
-    void solveProducesAPlanForEveryTask() throws InterruptedException {
-        JsonPath doc = sample();
-        String runId = given().contentType(ContentType.JSON).body(Map.of())
-                .post("/api/scenarios/" + doc.getString("id") + "/solve")
-                .then().statusCode(200).extract().path("runId");
+    void whatIfIsAHiddenCopyThatGoesWithItsScenario() {
+        JsonPath src = sample();
+        String id = src.getString("id");
+        given().get("/api/scenarios/" + id + "/what-if").then().statusCode(404);
 
+        JsonPath whatIf = given().post("/api/scenarios/" + id + "/what-if").then().statusCode(200).extract().jsonPath();
+        String whatIfId = whatIf.getString("id");
+        for (String kind : List.of("groups", "projects", "tasks")) {
+            assertEquals(src.getList(kind + ".key"), whatIf.getList(kind + ".key"));
+            assertNotEquals(src.getList(kind + ".id"), whatIf.getList(kind + ".id"));
+        }
+        assertEquals(whatIfId, given().get("/api/scenarios/" + id + "/what-if").then().statusCode(200)
+                .extract().path("id"));
+        List<String> listed = given().get("/api/scenarios").then().statusCode(200).extract().path("id");
+        assertTrue(listed.contains(id));
+        assertFalse(listed.contains(whatIfId));
+
+        // A what-if can drop a whole team; demands on it go with it.
+        Map<String, Object> doc = whatIf.getMap("");
+        List<Map<String, Object>> groups = (List<Map<String, Object>>) doc.get("groups");
+        Object qa = groups.stream().filter(g -> g.get("name").equals("QA")).findFirst().get().get("id");
+        groups.removeIf(g -> g.get("id").equals(qa));
+        for (Map<String, Object> t : (List<Map<String, Object>>) doc.get("tasks")) {
+            ((List<Map<String, Object>>) t.get("demands")).removeIf(d -> d.get("groupId").equals(qa));
+        }
+        given().contentType(ContentType.JSON).body(doc).put("/api/scenarios/" + whatIfId).then().statusCode(200);
+        assertEquals(src.getList("groups").size(),
+                given().get("/api/scenarios/" + id).then().extract().jsonPath().getList("groups").size());
+
+        // Starting over replaces it with a fresh copy.
+        String again = given().post("/api/scenarios/" + id + "/what-if").then().statusCode(200).extract().path("id");
+        assertNotEquals(whatIfId, again);
+        given().get("/api/scenarios/" + whatIfId).then().statusCode(404);
+
+        given().delete("/api/scenarios/" + id).then().statusCode(204);
+        given().get("/api/scenarios/" + again).then().statusCode(404);
+    }
+
+    @Test
+    void whatIfWarmStartsFromTheOriginalPlan() throws InterruptedException {
+        String id = sample().getString("id");
+        String whatIfId = given().post("/api/scenarios/" + id + "/what-if").then().statusCode(200).extract().path("id");
+        JsonPath original = solved(id, null);
+        assertEquals("DONE", original.getString("run.status"));
+        JsonPath whatIf = solved(whatIfId, original.getString("run.id"));
+        assertEquals("DONE", whatIf.getString("run.status"));
+        assertEquals(original.getList("result.tasks.taskKey"), whatIf.getList("result.tasks.taskKey"));
+    }
+
+    private static JsonPath solved(String scenarioId, String warmStartRunId) throws InterruptedException {
+        Map<String, Object> body = new HashMap<>();
+        body.put("warmStartRunId", warmStartRunId);
+        String runId = given().contentType(ContentType.JSON).body(body)
+                .post("/api/scenarios/" + scenarioId + "/solve")
+                .then().statusCode(200).extract().path("runId");
         JsonPath run = null;
         for (int i = 0; i < 30; i++) {
             run = given().get("/api/runs/" + runId).then().statusCode(200).extract().jsonPath();
@@ -77,6 +128,13 @@ class ScenarioApiTest {
             }
             Thread.sleep(1000);
         }
+        return run;
+    }
+
+    @Test
+    void solveProducesAPlanForEveryTask() throws InterruptedException {
+        JsonPath doc = sample();
+        JsonPath run = solved(doc.getString("id"), null);
         assertEquals("DONE", run.getString("run.status"));
         assertEquals(doc.getList("tasks").size(), run.getList("result.tasks").size());
         assertTrue(run.getList("result.tasks.finished").stream().allMatch(Boolean.TRUE::equals));

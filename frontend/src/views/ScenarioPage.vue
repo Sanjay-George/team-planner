@@ -4,7 +4,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import Button from 'primevue/button'
 import DatePicker from 'primevue/datepicker'
 import { ApiError } from '../api'
-import { useScenario } from '../store'
+import { useScenario, useWhatIf } from '../store'
 import InputsTab from '../components/InputsTab.vue'
 import SaveStatus from '../components/shell/SaveStatus.vue'
 
@@ -14,6 +14,7 @@ const WhatIfTab = defineAsyncComponent(() => import('../components/WhatIfTab.vue
 
 const props = defineProps<{ id: string; tab?: string }>()
 const store = useScenario()
+const whatIf = useWhatIf()
 const route = useRoute()
 const nameInput = ref<HTMLInputElement>()
 const loadError = ref('')
@@ -49,7 +50,7 @@ const startDate = computed<Date | null>({
 const tabs = [
   { key: undefined, label: 'Inputs', icon: 'pi pi-pencil' },
   { key: 'plan', label: 'Plan', icon: 'pi pi-calendar' },
-  { key: 'whatif', label: 'What if', icon: 'pi pi-users' },
+  { key: 'whatif', label: 'What if', icon: 'pi pi-clone' },
 ]
 
 function isEditable(el: EventTarget | null) {
@@ -57,15 +58,17 @@ function isEditable(el: EventTarget | null) {
 }
 
 function onKey(e: KeyboardEvent) {
-  if (!(e.metaKey || e.ctrlKey) || isEditable(e.target) || !ready.value) return
+  // The What-if tab handles undo for the what-if itself.
+  if (!(e.metaKey || e.ctrlKey) || isEditable(e.target) || !ready.value || props.tab === 'whatif') return
   const k = e.key.toLowerCase()
   if (k === 'z' && !e.shiftKey) { e.preventDefault(); store.undo() }
   else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); store.redo() }
 }
 
 function onBeforeUnload(e: BeforeUnloadEvent) {
-  if (store.dirty) {
+  if (store.dirty || whatIf.dirty) {
     void store.flush()
+    void whatIf.flush()
     e.preventDefault()
   }
 }
@@ -78,7 +81,8 @@ onBeforeUnmount(() => {
 })
 
 async function canLeave() {
-  if (await store.flush()) return true
+  const [a, b] = await Promise.all([store.flush(), whatIf.flush()])
+  if (a && b) return true
   return confirm('Some changes could not be saved. Leave anyway and lose them?')
 }
 
@@ -98,10 +102,12 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
                :title="nameError" aria-label="Scenario name" placeholder="Scenario name" />
         <SaveStatus />
         <span class="spacer" />
-        <Button v-tooltip.bottom="'Undo (Ctrl/⌘+Z)'" icon="pi pi-undo" text rounded aria-label="Undo"
-                :disabled="!store.canUndo" @click="store.undo()" />
-        <Button v-tooltip.bottom="'Redo (Ctrl/⌘+Shift+Z)'" icon="pi pi-refresh" text rounded aria-label="Redo"
-                :disabled="!store.canRedo" @click="store.redo()" />
+        <template v-if="tab !== 'whatif'">
+          <Button v-tooltip.bottom="'Undo (Ctrl/⌘+Z)'" icon="pi pi-undo" text rounded aria-label="Undo"
+                  :disabled="!store.canUndo" @click="store.undo()" />
+          <Button v-tooltip.bottom="'Redo (Ctrl/⌘+Shift+Z)'" icon="pi pi-refresh" text rounded aria-label="Redo"
+                  :disabled="!store.canRedo" @click="store.redo()" />
+        </template>
       </div>
       <div class="meta-row">
         <label class="start">
@@ -121,9 +127,7 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
 
     <InputsTab v-if="!tab" />
     <PlanTab v-else-if="tab === 'plan'" :key="`plan-${id}`" />
-    <div v-else-if="tab === 'whatif'" class="legacy-tab">
-      <WhatIfTab :key="`whatif-${id}`" />
-    </div>
+    <WhatIfTab v-else-if="tab === 'whatif'" :key="`whatif-${id}`" />
   </div>
   <p v-else class="page-message muted">Loading…</p>
 </template>

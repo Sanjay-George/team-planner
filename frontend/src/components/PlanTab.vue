@@ -1,57 +1,34 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
-import { api, sleep, type RunDetail } from '../api'
 import { formatDate } from '../lib/format'
+import { usePlan } from '../lib/plans'
 import { useScenario } from '../store'
 import LoadChart from './LoadChart.vue'
 import PlanTimeline from './plan/PlanTimeline.vue'
 
 const store = useScenario()
-const run = ref<RunDetail | null>(null)
-const error = ref('')
-const loading = ref(true)
-let alive = true
-
-async function poll(runId: string) {
-  while (alive) {
-    run.value = await api.getRun(runId)
-    if (run.value.run.status !== 'SOLVING') break
-    await sleep(1000)
-  }
-}
+const plan = usePlan(() => store.doc?.id)
+const { run, result, solving } = plan
+const saveError = ref('')
+const loaded = ref(false)
+const error = computed(() => saveError.value || plan.error.value)
 
 async function solve() {
   if (!(await store.flush())) {
-    error.value = store.issues.length ? 'Fix the problems on the Inputs tab first.' : `Couldn't save your changes: ${store.message}`
+    saveError.value = store.issues.length ? 'Fix the problems on the Inputs tab first.' : `Couldn't save your changes: ${store.message}`
     return
   }
-  error.value = ''
-  const previous = run.value?.run.status === 'DONE' ? run.value.run.id : undefined
-  try {
-    const { runId } = await api.solve(store.doc!.id, undefined, previous)
-    await poll(runId)
-  } catch (e) {
-    error.value = (e as Error).message
-  }
+  saveError.value = ''
+  await plan.solve(plan.doneRunId.value)
 }
 
 onMounted(async () => {
-  try {
-    const runs = await api.listRuns(store.doc!.id)
-    const latest = runs.find(r => !r.batchId && !r.overrides)
-    if (latest) await poll(latest.id)
-  } finally {
-    loading.value = false
-  }
+  await plan.refresh()
+  loaded.value = true
 })
-
-onBeforeUnmount(() => (alive = false))
-
-const solving = computed(() => run.value?.run.status === 'SOLVING')
-const result = computed(() => run.value?.result ?? null)
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 const colorOf = (projectId: string) => store.doc?.projects.find(p => p.id === projectId)?.color ?? '#64748b'
 
@@ -85,7 +62,7 @@ const finishedAgo = computed(() => {
     <div class="plan-bar">
       <Button :label="result ? 'Plan again' : 'Plan it'" icon="pi pi-play" :loading="solving" :disabled="solving" @click="solve" />
       <Button v-if="solving" label="Stop, keep best so far" icon="pi pi-stop" severity="secondary" outlined
-              @click="api.stopRun(run!.run.id)" />
+              @click="plan.stop()" />
       <span v-if="solving" class="muted">Looking for a better plan — takes up to 10 seconds.</span>
       <span v-else-if="run?.run.status === 'DONE'" class="muted">Planned {{ finishedAgo }}.</span>
     </div>
@@ -96,7 +73,7 @@ const finishedAgo = computed(() => {
       The inputs changed after this plan was made. Click "Plan again" to update it.
     </Message>
 
-    <div v-if="!run && !loading" class="empty">
+    <div v-if="!run && loaded" class="empty">
       <i class="pi pi-calendar" />
       <p>No plan yet. "Plan it" works out when every task and project can be done.</p>
     </div>

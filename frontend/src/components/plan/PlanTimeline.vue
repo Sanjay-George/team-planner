@@ -7,7 +7,10 @@ import InputText from 'primevue/inputtext'
 import SelectButton from 'primevue/selectbutton'
 import type { AllocSegment, Group, GroupLoad, PlanResult, ProjectResult, ScenarioDoc, TaskResult } from '../../api'
 import { formatDate, formatNumber, todayIso } from '../../lib/format'
-import { busyWith, DAY_MS, isoOf, isoWeek, readiness, teamSlices, utc, utilisation, workCalendar, type Readiness } from './insights'
+import {
+  busyWith, DAY_MS, isoOf, isoWeek, readiness, teamSlices, utc, utilisation, workCalendar,
+  type Readiness, type TimelineLink, type TimelineMark,
+} from './insights'
 import TimelineOverview, { type OverviewBar } from './TimelineOverview.vue'
 
 /**
@@ -15,7 +18,21 @@ import TimelineOverview, { type OverviewBar } from './TimelineOverview.vue'
  * and the time it waits for a busy team. "By team": each team's load split by task. A team-load strip stays at the
  * bottom of the project view, and the overview strip at the top shows where in the plan you are.
  */
-const props = defineProps<{ result: PlanResult; doc: ScenarioDoc }>()
+const props = defineProps<{
+  result: PlanResult
+  doc: ScenarioDoc
+  /** Dates to cover at least, so two timelines line up (compare view). */
+  range?: { from: string; to: string }
+  /** Zoom and sideways scroll shared with another timeline. */
+  link?: TimelineLink
+  /** Badges on tasks and projects by id, such as "+3 d" in the compare view. */
+  marks?: Map<string, TimelineMark>
+  maxHeight?: string
+  /** Leaves out the legend, for two timelines on one page. */
+  compact?: boolean
+}>()
+/** The selected task or project id. A parent can bind it to keep two timelines in step. */
+const selected = defineModel<string | null>('selected', { default: null })
 
 const LANE_H = 24
 const MAX_PX = 60
@@ -50,9 +67,9 @@ const viewOptions = [
 // ---- Time scale ----
 
 const cal = computed(() => workCalendar(props.result.startDate))
-const origin = computed(() => utc(props.result.startDate) - 3 * DAY_MS)
+const origin = computed(() => utc(props.range?.from ?? props.result.startDate) - 3 * DAY_MS)
 const lastT = computed(() => {
-  let max = utc(props.result.startDate)
+  let max = Math.max(utc(props.result.startDate), props.range ? utc(props.range.to) : 0)
   const see = (d: string | null | undefined) => { if (d) max = Math.max(max, utc(d)) }
   props.result.tasks.forEach(t => { see(t.end); see(t.deadline) })
   props.result.projects.forEach(p => { see(p.finish); see(p.deadline) })
@@ -303,13 +320,28 @@ const waitText = (r: Readiness) =>
 // ---- Focus, dependencies ----
 
 const hovered = ref<string | null>(null)
-const selected = ref<string | null>(null)
 const focusId = computed(() => selected.value ?? hovered.value)
+let selfSelect = false
 
-/** Hover: direct dependencies. Selected: the whole chain before and after the task. */
+/** Selects from inside this timeline (an outside change also scrolls to the item). */
+function pick(id: string | null) {
+  if (selected.value === id) return
+  selfSelect = true
+  selected.value = id
+}
+
+watch(selected, id => {
+  if (selfSelect) { selfSelect = false; return }
+  if (id) nextTick(() => scrollToItem(id, !props.link))
+})
+
+/** Hover: direct dependencies. Selected: the whole chain before and after the task. A project: its tasks. */
 const related = computed(() => {
   const id = focusId.value
   if (!id) return null
+  if (props.doc.projects.some(p => p.id === id)) {
+    return { all: new Set([id, ...props.doc.tasks.filter(t => t.projectId === id).map(t => t.id)]) }
+  }
   const preds = new Set<string>(), succs = new Set<string>()
   const deep = selected.value === id
   const walk = (start: string, next: (t: string) => string[], into: Set<string>) => {
@@ -359,15 +391,17 @@ const isDim = (row: Row) => {
 
 function onTaskClick(id: string) {
   if (dragMoved) return
-  selected.value = selected.value === id ? null : id
+  pick(selected.value === id ? null : id)
 }
 
 function onBodyClick(e: MouseEvent) {
   if (dragMoved) return
-  if (!(e.target as HTMLElement).closest('.tl-task-span, .tl-label-task, .tl-wait, .tl-seg, .tl-label-teamtask, .stack-part')) {
-    selected.value = null
+  if (!(e.target as HTMLElement).closest('.tl-task-span, .tl-label-task, .tl-wait, .tl-seg, .tl-label-teamtask, .stack-part, .tl-span')) {
+    pick(null)
   }
 }
+
+const markOf = (id: string) => props.marks?.get(id)
 
 // ---- Tooltip ----
 
@@ -800,15 +834,19 @@ watch(full, f => {
   nextTick(() => scroller.value?.focus({ preventScroll: true }))
 })
 
-function scrollToTask(id: string) {
+/** Brings a task or project into view; {@code sideways} also scrolls to its start. */
+function scrollToItem(id: string, sideways = true) {
   const el = scroller.value
+  if (!el) return
   const t = resultById.value.get(id)
-  if (!el || !t) return
-  const rowId = view.value === 'project' ? id : rows.value.find(r => r.kind === 'teamtask' && r.task.taskId === id)?.id
+  const p = props.result.projects.find(x => x.projectId === id)
+  const start = t?.start ?? p?.start
+  if (!t && !p) return
+  const rowId = view.value === 'project' || p ? id : rows.value.find(r => r.kind === 'teamtask' && r.task.taskId === id)?.id
   const top = rowId ? tops.value.map.get(rowId) : undefined
   el.scrollTo({
     top: top === undefined ? el.scrollTop : Math.max(0, top - 80),
-    left: t.start ? Math.max(0, x(t.start) - 80) : el.scrollLeft,
+    left: sideways && start ? Math.max(0, x(start) - 80) : el.scrollLeft,
     behavior: 'smooth',
   })
 }
@@ -817,8 +855,8 @@ function onSearchKey(e: KeyboardEvent) {
   if (e.key === 'Enter') {
     const first = props.result.tasks.find(t => q.value && matches(t))
     if (first) {
-      selected.value = first.taskId
-      nextTick(() => scrollToTask(first.taskId))
+      pick(first.taskId)
+      nextTick(() => scrollToItem(first.taskId))
     }
   } else if (e.key === 'Escape') {
     query.value = ''
@@ -835,11 +873,11 @@ function onKey(e: KeyboardEvent) {
   } else if (k === '+' || k === '=') manualZoom(px.value * 1.6)
   else if (k === '-' || k === '_') manualZoom(px.value / 1.6)
   else if (k === '0') fit(true)
-  else if (k === 'f' || k === 'F') full.value = !full.value
+  else if ((k === 'f' || k === 'F') && !props.compact) full.value = !full.value
   else if (k === 'Home') el.scrollTo({ left: Math.max(0, startX.value - 40), behavior: 'smooth' })
   else if (k === '/') search.value?.$el.focus()
   else if (k === 'Escape') {
-    if (selected.value) selected.value = null
+    if (selected.value) pick(null)
     else if (full.value) full.value = false
     else return
   } else return
@@ -888,7 +926,32 @@ onBeforeUnmount(() => {
   stopInertia()
   document.body.style.overflow = ''
 })
-watch(view, () => { selected.value = null; tip.value = null })
+watch(view, () => { tip.value = null })
+
+// ---- Shared zoom and scroll (compare view) ----
+
+const me = Symbol('timeline')
+let applying = false
+watch([px, scrollLeft], () => {
+  const l = props.link
+  if (!l || applying) return
+  if (Math.abs(l.px - px.value) < 1e-6 && Math.abs(l.left - scrollLeft.value) < 0.5) return
+  Object.assign(l, { px: px.value, left: scrollLeft.value, preset: preset.value, from: me })
+})
+watch(() => props.link && [props.link.px, props.link.left, props.link.from], () => {
+  const l = props.link
+  const el = scroller.value
+  if (!l || !el || l.from === me || l.from === null) return
+  applying = true
+  cancelAnimationFrame(anim)
+  stopInertia()
+  px.value = l.px
+  preset.value = l.preset as Preset | null
+  nextTick(() => {
+    setScroll(el, l.left)
+    applying = false
+  })
+})
 
 const overviewBars = computed<OverviewBar[]>(() => props.result.projects.filter(p => p.start && p.finish).map(p => ({
   from: dayOf(p.start!), to: dayOf(p.finish!) + 1, color: projectColor(p.projectId), late: !!p.lateDays,
@@ -916,14 +979,14 @@ const overviewMarks = computed(() => [
       <SelectButton :model-value="preset" :options="presetOptions" option-label="label" option-value="value" size="small"
                     :allow-empty="false" aria-label="Zoom" @update:model-value="choosePreset" />
       <Button v-tooltip.bottom="'Zoom in (+)'" icon="pi pi-plus" text rounded size="small" aria-label="Zoom in" @click="manualZoom(px * 1.6)" />
-      <Button v-tooltip.bottom="full ? 'Exit full screen (F or Esc)' : 'Full screen (F)'" :icon="full ? 'pi pi-window-minimize' : 'pi pi-window-maximize'"
+      <Button v-if="!compact" v-tooltip.bottom="full ? 'Exit full screen (F or Esc)' : 'Full screen (F)'" :icon="full ? 'pi pi-window-minimize' : 'pi pi-window-maximize'"
               text rounded size="small" :aria-label="full ? 'Exit full screen' : 'Full screen'" @click="full = !full" />
     </div>
 
     <TimelineOverview :total-days="totalDays" :view-start="scrollLeft / px" :view-days="viewW / px" :bars="overviewBars"
                       :marks="overviewMarks" @view="onOverview" />
 
-    <div ref="scroller" class="tl-scroll" tabindex="0" @pointerdown="onPointerDown" @pointermove="onPointerMove"
+    <div ref="scroller" class="tl-scroll" tabindex="0" :style="{ maxHeight: full ? undefined : maxHeight }" @pointerdown="onPointerDown" @pointermove="onPointerMove"
          @pointerup="onPointerUp" @pointercancel="onPointerUp" @mousemove="onHover" @mouseleave="onLeave"
          @scroll.passive="onScroll" @keydown="onKey">
       <div class="tl-canvas" :style="{ width: `${lw + width}px` }">
@@ -972,13 +1035,15 @@ const overviewMarks = computed(() => [
                 <i class="pi" :class="collapsed.has(row.id) && !q ? 'pi-chevron-right' : 'pi-chevron-down'" />
                 <span class="dot" :style="{ background: row.color }" />
                 <span class="name">{{ row.project.name }}</span>
+                <span v-if="markOf(row.id)?.text" class="tl-badge" :data-tone="markOf(row.id)!.tone">{{ markOf(row.id)!.text }}</span>
                 <span v-if="row.project.lateDays" class="meta late">{{ row.project.lateDays }} d late</span>
                 <span class="meta">P{{ row.project.priority }} · {{ plural(row.count, 'task') }}</span>
               </div>
               <div class="tl-track">
                 <div v-if="row.project.start && row.project.finish" class="tl-span"
                      :style="{ left: `${x(row.project.start)}px`, width: `${xEnd(row.project.finish) - x(row.project.start)}px`, background: row.color }"
-                     @mousemove="tip = projectTip($event, row.project)" @mouseleave="tip = null"
+                     :class="{ marked: markOf(row.id) }" :data-tone="markOf(row.id)?.tone"
+                     @mousemove="tip = projectTip($event, row.project)" @mouseleave="tip = null" @click="onTaskClick(row.id)"
                      @dblclick="zoomToSpan(row.project.start, row.project.finish)" />
                 <div v-if="row.project.lateDays && row.project.deadline && row.project.finish" class="tl-overrun"
                      :style="{ left: `${xEnd(row.project.deadline)}px`, width: `${xEnd(row.project.finish) - xEnd(row.project.deadline)}px` }"
@@ -996,6 +1061,7 @@ const overviewMarks = computed(() => [
             <template v-else-if="row.kind === 'task'">
               <div class="tl-label tl-label-task" @click="onTaskClick(row.id)" @mouseenter="hovered = row.id" @mouseleave="hovered = null">
                 <span class="name" :class="{ bad: !row.task.finished }">{{ row.task.name }}</span>
+                <span v-if="markOf(row.id)?.text" class="tl-badge" :data-tone="markOf(row.id)!.tone">{{ markOf(row.id)!.text }}</span>
                 <span class="lanes">
                   <span v-for="l in row.lanes" :key="l.group.id" class="lane-name">{{ l.group.name }}</span>
                 </span>
@@ -1006,7 +1072,8 @@ const overviewMarks = computed(() => [
                      @mousemove="tip = waitTip($event, row.task, row.wait)">
                   <span v-if="x(row.task.start) - x(row.wait.ready) >= 64">waits {{ row.wait.waited }} d</span>
                 </div>
-                <div v-if="row.task.start && row.task.end" class="tl-task-span"
+                <div v-if="row.task.start && row.task.end" class="tl-task-span" :class="{ marked: markOf(row.id) }"
+                     :data-tone="markOf(row.id)?.tone"
                      :style="{ left: `${x(row.task.start)}px`, width: `${xEnd(row.task.end) - x(row.task.start)}px`, borderColor: row.color }"
                      @mousemove="onTaskMove($event, row)" @click="onTaskClick(row.id)"
                      @dblclick="zoomToSpan(row.task.start, row.task.end)">
@@ -1112,7 +1179,7 @@ const overviewMarks = computed(() => [
       </div>
     </div>
 
-    <div class="tl-legend">
+    <div v-if="!compact" class="tl-legend">
       <span><i class="lg-bar" /> people working (the number is how many)</span>
       <span v-if="view === 'project'"><i class="lg-wait" /> waiting or paused: the team is busy elsewhere</span>
       <span><i class="lg-diamond" /> deadline</span>
@@ -1305,6 +1372,27 @@ const overviewMarks = computed(() => [
 .tl-project .tl-track, .tl-team .tl-track { background: color-mix(in srgb, var(--p-content-hover-background) 50%, transparent); }
 .tl-label-task { padding-left: 34px; cursor: pointer; align-items: stretch; }
 .tl-label-task .name { align-self: center; }
+.tl-label-task .tl-badge { align-self: center; }
+.tl-badge {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 9px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  background: var(--tone-bg);
+  color: var(--tone);
+}
+[data-tone] { --tone: var(--p-amber-700); --tone-bg: color-mix(in srgb, var(--p-amber-400) 25%, transparent); }
+[data-tone='better'] { --tone: var(--p-green-700); --tone-bg: color-mix(in srgb, var(--p-green-500) 18%, transparent); }
+[data-tone='worse'] { --tone: var(--p-red-600); --tone-bg: color-mix(in srgb, var(--p-red-500) 15%, transparent); }
+[data-tone='new'] { --tone: var(--p-primary-color); --tone-bg: color-mix(in srgb, var(--p-primary-color) 15%, transparent); }
+[data-tone='gone'] { --tone: var(--p-text-muted-color); --tone-bg: color-mix(in srgb, var(--p-text-muted-color) 15%, transparent); }
+:global(.app-dark) [data-tone] { --tone: var(--p-amber-300); }
+:global(.app-dark) [data-tone='better'] { --tone: var(--p-green-400); }
+:global(.app-dark) [data-tone='worse'] { --tone: var(--p-red-400); }
+.tl-task-span.marked, .tl-span.marked { outline: 2px solid var(--tone); outline-offset: 2px; }
 .tl-label-task .lanes { display: flex; flex-direction: column; padding-top: 4px; }
 .lane-name { height: 24px; line-height: 22px; font-size: 0.8rem; color: var(--p-text-muted-color); text-align: right; white-space: nowrap; }
 .tl-label-teamtask { padding-left: 34px; cursor: pointer; }
