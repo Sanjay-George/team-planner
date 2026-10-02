@@ -18,6 +18,9 @@ public class Scenario extends PanacheEntityBase {
     public String name;
     @Column(name = "start_date")
     public LocalDate startDate;
+    /** Default parallel share for tasks without their own, in percent. */
+    @Column(name = "parallel_pct")
+    public int parallelPct = 80;
     @Column(name = "parent_id")
     public UUID parentId;
     /** Set on a what-if: the scenario it is a what-if of. Hidden from the scenario list. */

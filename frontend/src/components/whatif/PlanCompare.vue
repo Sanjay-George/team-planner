@@ -201,6 +201,8 @@ function teamWork(doc: ScenarioDoc, t: TaskResult | undefined, groupKey: string)
   return { days: formatNumber(d.effort), people: !ftes.length ? '—' : lo === hi ? fte(lo) : `${fte(lo)}–${fte(hi)}` }
 }
 
+const parallel = (doc: ScenarioDoc, t: TaskResult) => doc.tasks.find(x => x.id === t.taskId)?.parallelPct ?? doc.parallelPct
+
 function taskProps(key: string): Prop[] {
   const a = taskA.value.get(key), b = taskB.value.get(key)
   const missing = 'not there'
@@ -216,7 +218,8 @@ function taskProps(key: string): Prop[] {
     dateRow('Starts', a?.start, b?.start, a && b ? '—' : missing),
     dateRow('Done', a?.end, b?.end, a && b ? '—' : missing),
     { label: 'Takes', a: days(a), b: days(b) },
-    { label: 'Waits for a busy team', a: waited(readyA.value, a), b: waited(readyB.value, b) },
+    { label: 'Parallel', a: a ? `${parallel(props.original, a)}%` : missing, b: b ? `${parallel(props.whatIf, b)}%` : missing },
+    { label: 'Waits for its crew', a: waited(readyA.value, a), b: waited(readyB.value, b) },
     { label: 'Deadline', a: late(a), b: late(b) },
     { label: 'Teams', a: '', b: '', section: true },
   ]
@@ -226,7 +229,7 @@ function taskProps(key: string): Prop[] {
     const wa = teamWork(props.original, a, gk), wb = teamWork(props.whatIf, b, gk)
     if ((!wa || wa.days === 'none') && (!wb || wb.days === 'none')) continue
     out.push({ label: `${name}: person-days`, a: wa?.days ?? missing, b: wb?.days ?? missing })
-    out.push({ label: `${name}: people at a time`, a: wa?.people ?? missing, b: wb?.people ?? missing })
+    out.push({ label: `${name}: people`, a: wa?.people ?? missing, b: wb?.people ?? missing })
   }
   return out
 }
@@ -299,7 +302,7 @@ const changeIcon: Record<Change['what'], string> = { added: 'pi pi-plus', remove
       <ul v-if="showChanges && changes.length" class="cmp-change-list">
         <li v-for="(c, i) in changes" :key="i" :class="`is-${c.what}`">
           <i :class="changeIcon[c.what]" />
-          <span class="kind">{{ c.kind === 'start' ? '' : c.kind }}</span>
+          <span class="kind">{{ c.kind === 'scenario' ? '' : c.kind }}</span>
           <strong>{{ c.name }}</strong> {{ c.text }}
         </li>
       </ul>

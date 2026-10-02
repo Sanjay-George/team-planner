@@ -42,17 +42,27 @@ final class TestScenarios {
     }
 
     UUID task(UUID project, String name, LocalDate deadline, List<UUID> deps, DemandDto... demands) {
+        return task(project, name, deadline, null, deps, demands);
+    }
+
+    /** {@code parallelPct}: the task's parallel share in percent, or null for the scenario default. */
+    UUID task(UUID project, String name, LocalDate deadline, Integer parallelPct, List<UUID> deps,
+              DemandDto... demands) {
         UUID id = UUID.randomUUID();
-        tasks.add(new TaskDto(id, id, project, name, List.of(demands), deps, deadline));
+        tasks.add(new TaskDto(id, id, project, name, List.of(demands), deps, deadline, parallelPct));
         return id;
     }
 
-    static DemandDto d(UUID group, String effort, String maxAlloc) {
-        return new DemandDto(group, new BigDecimal(effort), new BigDecimal(maxAlloc));
+    static DemandDto d(UUID group, String effort, String people) {
+        return new DemandDto(group, new BigDecimal(effort), new BigDecimal(people));
     }
 
+    /** Parallel share for tasks without their own, in percent. */
+    int parallelPct = 100;
+
     ScenarioDoc doc() {
-        return new ScenarioDoc(UUID.randomUUID(), "test", MONDAY, null, 0, null, groups, projects, tasks);
+        return new ScenarioDoc(UUID.randomUUID(), "test", MONDAY, parallelPct, null, 0, null, groups, projects,
+                tasks);
     }
 
     int index(UUID taskId) {

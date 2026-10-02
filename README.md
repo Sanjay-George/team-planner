@@ -1,8 +1,10 @@
 # Team Planner
 
 Plans team capacity across prioritized projects and shows realistic timelines, plus a what-if: change a copy of the
-inputs and compare its plan with the original side by side. Teams are pools (Dev: 2, PO: 3); each task needs person-days per team, and at most so many people from
-that team can work on it at once ("max people"). A Timefold solver searches the task order; a day-by-day simulator turns an order into a schedule.
+inputs and compare its plan with the original side by side. Teams are pools (Dev: 2, PO: 3); each task needs
+person-days per team and a crew: how many people of that team work on it from start to finish ("people", in steps of
+½). A Timefold solver searches the task order; a scheduler places the tasks in that order, each when its whole crew is
+free.
 
 Plan, progress and decisions: [`docs/PLAN.md`](docs/PLAN.md).
 
@@ -49,9 +51,12 @@ All host ports are overridable in `.env` (see `.env.example`). Defaults are deli
 ## How planning works
 
 - **Order, not dates** — Timefold searches over the order in which tasks claim team capacity.
-- **Simulator** — for each working day (Mon–Fri), tasks whose prerequisites are finished take
-  `min(max people, team capacity left, work left)` per team, in order. Allocation stays constant between events, so
-  it jumps from event to event.
+- **Crews** — each team works on a task with a fixed crew (½ = one person at 50%, such as a lead). The teams of a
+  task start together, on the first working day (Mon–Fri) all their crews are free for their whole part; each team
+  leaves when its part is done. Tasks are placed in order, and a later task may only fill gaps, never delay an earlier one.
+- **Parallel share** — person-days are what one person alone would need; only the parallel share of the work is
+  split between people: `days = person-days × (p + heads × (1 − p)) / people`, rounded up. At the default 80%,
+  20 person-days with 2 people take 12 working days. Set the default next to the start date, or per task.
 - **Score** — deadlines first (late working days, for project and task deadlines), then finish dates per priority tier (P1 before P2 …), then a
   compactness tiebreak. A P1 project is never delayed to help a P2 project.
 - **What if** — a separate copy of the inputs (one per scenario) that you can change freely, even removing teams.

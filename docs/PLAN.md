@@ -19,7 +19,7 @@ flowchart LR
 | Milestone | State | Notes |
 |---|---|---|
 | **M1: functional, ugly** | **Done** | Verified end to end in the dev profile; 16 backend tests pass |
-| **M2: UI/UX + simple planning** | **In progress** | Steps 1–2 done; feedback rounds 1–2 done (task deadlines, moving tasks, wording, timeline, larger text); rest of steps 3–5 next. Local only |
+| **M2: UI/UX + simple planning** | **In progress** | Steps 1–2 done; feedback rounds 1–2 done (task deadlines, moving tasks, wording, timeline, larger text); step 5 done as **fixed crews + parallel share**; steps 3–4 next. Local only |
 | M2.1: review fixes | After M2 | From the 2026-10-02 review: 6 to fix, 2 handled in M2, 3 moved to M2.2, 5 accepted as is |
 | **M2.2: what-if rework** | **Done** (ahead of M2.1, at the user's request) | A what-if is a separate copy of the inputs, planned on its own and compared side by side; the "+1 person per team" batch is gone; 20 backend tests pass |
 | M3: prod + sharing | Later | Prod image, quick start, shared server behind SSO, dated capacity changes |
@@ -157,7 +157,7 @@ flowchart LR
 What non-technical users get instead (M2):
 - **Spreadsheet-like editing** — task grid with inline editing, tab/enter navigation and fill-down.
 - **Paste from Excel** — paste rows into the task grid; columns are mapped by header, with a preview before applying.
-- **Friendly language** — "person-days" and "max people" with helper text, not FTE and allocation jargon.
+- **Friendly language** — "person-days", "people" (the crew) and "parallel %" with helper text, not FTE and allocation jargon.
 - **Safe editing** — validation messages next to the cell, autosave with a visible "saved" state, undo of the last change, and optimistic locking so two people don't silently overwrite each other.
 
 ---
@@ -166,8 +166,8 @@ What non-technical users get instead (M2):
 
 ```mermaid
 flowchart LR
-    ORDER[Task order<br/>list variable] --> SIM{{simulate<br/>day by day}}
-    SIM --> SCHED[Task start/end<br/>daily allocations]
+    ORDER[Task order<br/>list variable] --> SIM{{place tasks in order<br/>fixed crews}}
+    SIM --> SCHED[Task start/end<br/>one crew per team]
     SCHED --> SCORE[BendableLongScore]
     SCORE --> LS[Late Acceptance<br/>list moves] --> ORDER
 ```
@@ -178,23 +178,21 @@ flowchart LR
 - **`PlanScoreCalculator`** — an `EasyScoreCalculator` that runs the simulator.
   - **Why Easy is enough** — one simulation of 200 tasks × 500 days × 5 groups is ~0.5M integer ops (~1 ms).
   - **How we check** — Timefold logs its score-calculation speed; the target is ≥ 2,000/s on the sample.
-  - **Measured** — ~97,000 move evaluations/s on the sample; the simulator already uses event jumps (done in M1).
+  - **Measured** — ~97,000 move evaluations/s on the sample with the M1 simulator; ~178,000/s with fixed crews (warm dev server, 2026-10-02).
 - **Initial solution built by us, not the construction heuristic** — topological order sorted by (priority, project, task index). Local search only, from a sensible start.
 - **Determinism** — `solverConfig.xml` with fixed `randomSeed`, `NO_ASSERT` mode (Timefold 2.x has no `REPRODUCIBLE`; `NO_ASSERT` is reproducible), single-threaded per solve; termination `spentLimit 10s` + `unimprovedSpentLimit 3s`.
 
-**Simulator** (`ScheduleSimulator`, pure Java, no Timefold dependency)
-- **Integer units** — effort in centi-man-days, capacity and allocation in centi-FTE (inputs limited to 2 decimals). No float drift.
-- **Per working day `d`** (implemented as event jumps) — reset `cap[g]` to the group's capacity, then walk the tasks in order.
-  - A task is eligible if it isn't finished, all its dependencies finished before `d`, and `d ≥ project.earliestStart`.
-  - For each group with remaining effort: `a = min(maxAlloc[g], cap[g], remaining[g])`, then `remaining[g] -= a` and `cap[g] -= a`.
-- **M1: groups progress independently within a task** — the task ends when its last group finishes.
-- **M2: lockstep** (decided) — all groups on a task advance at the same fraction of their effort. Per event: `rate = min over groups of min(maxAlloc[g], cap[g]) / effort[g]`, then `alloc[g] = rate × effort[g]`. If one group is starved, the whole task slows. Needs care with integer rounding (track progress as a fraction, settle the remainder on the last day); the simulator tests must be extended.
-- **Dependencies are satisfied by construction** — a successor starts the next working day at the earliest. A task placed before its predecessor in the order simply waits; this is harmless.
+**Simulator** (`ScheduleSimulator`, pure Java, no Timefold dependency) — fixed crews since M2 step 5
+- **Crews, not shares** — each team works on a task with a fixed crew (`people`, in steps of ½; ½ = one person at 50%, such as a lead) from start to finish. No leftovers: a task never gets "0.3 people", and nobody is pulled off a running task.
+- **Duration with a parallel share** (Amdahl's law), computed once in `ProblemBuilder`:
+  `days = ⌈person-days × (p + heads × (1 − p)) / people⌉`, where `p` is the task's parallel share (the scenario default, 80%, unless the task sets its own) and `heads = ⌈people⌉`. Person-days are what one person alone would need; at `p = 100%` two people take half the time, at 80% 20 person-days with 2 people take 12 days and use 24 person-days of team time.
+- **Placement** (serial schedule generation) — tasks are placed one at a time in order (the next one is always the first in the order whose dependencies are placed), on the first day ≥ their ready day where **every team's crew is free for its whole part**. The teams of a task start together; each leaves when its part is done.
+- **Waiting for the crew, with safe backfill** — a placed task keeps its days. A task later in the order may only use the free time and people around them, so it can fill a gap but never delays an earlier one. This avoids the starvation of "start with whoever is free".
+- **Integer units** — crews and capacity in centi-FTE; durations in whole working days.
+- **Dependencies** — a successor starts the next working day at the earliest; successors of unplanned work are unplanned.
 - **Horizon cap** — 1,300 working days (~5 years); unfinished tasks get a hard penalty.
-- **Output**
-  - Per task: start/end day and per-group allocation segments `[fromDay, toDay, centiFte]`.
-  - Per group: daily utilization.
-  - Per project: start/finish.
+- **Output** — per task: start/end day and one segment per team `[fromDay, toDay, crew]`; per team: daily load; per project: start/finish.
+- **Replaced** — the M1 rule (each day, tasks take `min(max people, capacity left, work left)` per team), which produced plans no team can staff ("0.3 → 0.9 → 1.2 people"), and the planned M2 "lockstep" pacing, which would still have shared capacity in fractions.
 
 **Score levels** (most significant first)
 
@@ -247,11 +245,11 @@ erDiagram
     scenario |o--o{ scenario : "cloned from"
     scenario |o--o| scenario : "what-if of"
 
-    scenario { uuid id PK; text name; date start_date; uuid parent_id FK; uuid what_if_of FK; int version; timestamptz updated_at }
+    scenario { uuid id PK; text name; date start_date; smallint parallel_pct; uuid parent_id FK; uuid what_if_of FK; int version; timestamptz updated_at }
     resource_group { uuid id PK; uuid key; text name; numeric capacity_fte }
     project { uuid id PK; uuid key; text name; smallint priority; date deadline; date earliest_start; text color }
-    task { uuid id PK; uuid key; text name; date deadline; int sort_index }
-    task_demand { uuid task_id PK; uuid group_id PK; numeric effort_md; numeric max_alloc_fte }
+    task { uuid id PK; uuid key; text name; date deadline; smallint parallel_pct; int sort_index }
+    task_demand { uuid task_id PK; uuid group_id PK; numeric effort_md; numeric people_fte }
     task_dependency { uuid task_id PK; uuid depends_on_id PK }
     solve_run { uuid id PK; text status; jsonb input_snapshot; jsonb task_order; text score; jsonb result; timestamptz started_at }
 ```
@@ -384,7 +382,7 @@ flowchart TD
     F1 --> F2[Feedback round 2<br/>larger text,<br/>timeline UX]
     F2 --> S3[Step 3<br/>rest of the Plan tab]
     S3 --> S4[Step 4<br/>live solving + onboarding]
-    S4 --> S5[Step 5<br/>lockstep pacing]
+    S4 --> S5[Step 5<br/>fixed crews +<br/>parallel share]
     S5 --> G2{{M2 gate<br/>plan real data}}
 ```
 
@@ -451,8 +449,15 @@ flowchart TD
 - **Onboarding** — empty and loading states throughout.
 - **Known issues** — stale pooled connection after a Postgres restart (see Status).
 
-**Step 5: lockstep team pacing**
-- See Solving model; extend `ScheduleSimulatorTest` first.
+**Step 5: fixed crews and a parallel share — Done** (user feedback, 2026-10-02: "how can we realistically go from 0.3 to 0.9 to 1.2 people?")
+- **Decisions (user)** — fixed crew per team for the whole task; ½ allowed (part-timers and leads at 50% focus); a task waits for its whole crew (realistic and pessimistic); a parallel share per task.
+- **Model** — see Solving model. `V4__crews.sql` renames `max_alloc_fte` to `people_fte` and adds `scenario.parallel_pct` (default 80) and `task.parallel_pct` (empty = default).
+- **Existing data** — V4 rounded crews and team sizes to the nearest ½ (at least ½, at most the team size). On the dev database that changed 11 crews of 1.2 to 1 in "What if", "master.ing current" and "master.ing scaled up", and the samples' 0.25 to ½.
+- **UI** — "Max people" became **People** (whole or half, validated); a **Parallel %** column per task; "Parallel by default" next to the start date (and in the what-if). Each crew cell's tooltip states the duration and team time ("30 person-days with 2 people at 90% parallel: Dev's part takes 17 working days and uses 34 person-days"). The timeline shows one crew per team per task; mid-task pauses no longer exist, and the hatched bar means "ready, waiting for its whole crew", naming the team that couldn't free it.
+- **Replaces lockstep pacing**, which still shared capacity in fractions.
+- **Plans get longer** — the sample went from 22 Jan to 18 Feb 2027: waiting for crews, overhead from the parallel share, and whole days.
+- **Rolling back** — `git revert` the commit, then undo V4 by hand, because Flyway won't run without it once it is applied:
+  `ALTER TABLE task_demand RENAME COLUMN people_fte TO max_alloc_fte; ALTER TABLE scenario DROP COLUMN parallel_pct; ALTER TABLE task DROP COLUMN parallel_pct; DELETE FROM flyway_schema_history WHERE version = '4';` (the rounded values stay rounded).
 
 **Review findings handled here** (from the 2026-10-02 review; numbering shared with M2.1 and M2.2)
 
@@ -565,11 +570,11 @@ flowchart LR
 
 | Question | Decision | Lands in |
 |---|---|---|
-| Team pacing within a task | **Lockstep** — all teams on a task advance at the same percentage; if Dev is held up, PO waits too | M2 (logic refinement) |
+| Team pacing within a task | **Fixed crews** (superseded "lockstep", 2026-10-02) — each team has a set crew for the whole task, teams start together, the task waits for all crews | M2 step 5 (done) |
 | Team size changing over time (hires, leave) | **Later** — constant team sizes; "+1" means from plan start | M3 |
 | Prod hosting and access | **Shared company server behind SSO** (login proxy, no in-app users) | M3, together with the prod image |
 | Git | **User commits**; first commits made on request, no co-author lines | n/a |
-| Planning buffer | **None in the tool** — effort estimates already include buffer; a slightly pessimistic plan (lockstep, dependencies) is acceptable | n/a |
+| Planning buffer | **None in the tool** — effort estimates already include buffer; a slightly pessimistic plan (waiting for crews, the parallel share, whole days) is acceptable | n/a |
 
 - **Milestone scope after these decisions** — M2 = UI/UX + logic refinement, still local-only (dev profile). M3 = prod image, quick start, shared server with SSO, dated capacity changes.
 
@@ -647,6 +652,15 @@ flowchart LR
 - [x] Search "dash" filters to 3 tasks, Enter selects the first; By team highlights the hovered task's blocks.
 - [x] Label column resize persists (`team-planner.timeline.label-width`); dark mode readable.
 - [ ] Real mouse, trackpad and Safari pinch: still only synthetic events.
+
+**M2 step 5: fixed crews and parallel share** (checked on 2026-10-02 against a throwaway sample scenario, since deleted)
+- [x] Backend: 25 tests pass. New ones: waiting for the whole crew instead of taking leftovers, backfill that never delays an earlier task, teams starting together, the duration formula (20 person-days: 1 → 20 d, 2 → 12 d, ½ → 40 d, 1½ → 16 d, 0% parallel → 20 d), rounding up, successors of unplanned work, and the API refusing a crew of 0.3.
+- [x] Dev database migrated to V4 (dumped first); 178,000 move evaluations/s on the sample.
+- [x] Sample plan: every task has one constant crew per team; "Frontend build" (30 person-days, 2 people, 90%) takes 17 working days, in both the plan and the grid tooltip.
+- [x] Typing 0.3 people blocks the save with "Use whole or half people"; undo restores it.
+- [x] Waiting tooltip: "Frontend build: waiting for its crew — Dev didn't have 2 people free for the whole task".
+- [x] What-if with "Parallel by default" 100%: the difference list shows it, and both plans compare.
+- [ ] Real data: re-plan "master.ing scaled up" and check that the plan reads as staffable.
 
 **M2.1 review fixes**
 - [ ] #2: clear a PO effort cell whose max is 0.3, type a new value, save → max is still 0.3.

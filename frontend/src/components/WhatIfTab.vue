@@ -2,11 +2,13 @@
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import DatePicker from 'primevue/datepicker'
+import InputNumber from 'primevue/inputnumber'
 import Menu from 'primevue/menu'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
 import { useConfirm } from 'primevue/useconfirm'
 import { api } from '../api'
+import { PARALLEL_HELP } from '../lib/crew'
 import { inputChanges } from '../lib/diff'
 import { usePlan } from '../lib/plans'
 import { scenarioStoreKey, useScenario, useWhatIf } from '../store'
@@ -208,6 +210,11 @@ watch(mode, m => { if (m === 'compare') { void planA.refresh(); void planB.refre
           <DatePicker v-model="startDate" date-format="d M yy" show-icon icon-display="input" size="small" :manual-input="false"
                       class="wi-start-picker" />
         </label>
+        <label v-tooltip.bottom="PARALLEL_HELP" class="wi-start">
+          Parallel by default
+          <InputNumber v-model="whatIf.doc.parallelPct" :min="0" :max="100" suffix="%" :allow-empty="false" size="small"
+                       input-class="parallel-input" aria-label="Default parallel share" />
+        </label>
         <InputsTab :key="whatIf.doc.id" :baseline="original.doc" />
       </template>
 
@@ -256,4 +263,5 @@ watch(mode, m => { if (m === 'compare') { void planA.refresh(); void planB.refre
 }
 .wi-start { display: inline-flex; align-items: center; gap: 8px; color: var(--p-text-muted-color); }
 .wi-start-picker { width: 11rem; }
+.wi-start :deep(.parallel-input) { width: 4.5rem; }
 </style>

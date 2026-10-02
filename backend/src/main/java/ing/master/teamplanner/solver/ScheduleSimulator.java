@@ -3,14 +3,19 @@ package ing.master.teamplanner.solver;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.PriorityQueue;
 
 /**
- * Turns a task priority order into a schedule. On each working day, tasks are visited in order and every
- * eligible task takes {@code min(maxAlloc, capacity left, effort left)} per group. Allocation stays constant
- * between events (a task or group finishing, a task becoming ready), so the loop jumps from event to event.
+ * Turns a task priority order into a schedule (serial schedule generation). Tasks are placed one at a time, in
+ * order, as soon as their dependencies are done and every team they need has its whole crew free for as long as its
+ * part takes. The teams of a task start together and each leaves when its part is done. A task placed later can only
+ * use the time and people the tasks before it left free, so it never delays them; it can fill gaps before them.
+ * A task whose dependencies come later in the order waits for them: the next placed task is always the first one in
+ * the order whose dependencies are placed.
  */
 public final class ScheduleSimulator {
 
+    /** A crew of {@code alloc} centi-FTE of {@code group} on {@code task}, working days {@code fromDay}–{@code toDay}. */
     public record Segment(int task, int group, int fromDay, int toDay, long alloc) {
     }
 
@@ -24,106 +29,64 @@ public final class ScheduleSimulator {
     public static Result simulate(SimModel m, int[] order, boolean recordSegments) {
         int n = m.taskCount();
         int g = m.groupCount();
-        long[][] rem = new long[n][];
-        for (int t = 0; t < n; t++) {
-            rem[t] = m.effort()[t].clone();
-        }
-        int[] pendingPreds = new int[n];
-        for (int t = 0; t < n; t++) {
-            pendingPreds[t] = m.predecessors()[t].length;
-        }
-        int[] ready = m.earliestStartDay().clone();
+        int horizon = m.horizon();
+        long[][] used = new long[g][horizon];
         int[] start = new int[n];
         int[] end = new int[n];
         Arrays.fill(start, -1);
         Arrays.fill(end, -1);
         boolean[] done = new boolean[n];
-        int doneCount = 0;
+        int unfinished = 0;
         List<Segment> segments = recordSegments ? new ArrayList<>() : null;
 
-        long[] capLeft = new long[g];
-        int[] allocTask = new int[n * g];
-        int[] allocGroup = new int[n * g];
-        long[] allocAmount = new long[n * g];
-
-        int day = 0;
-        while (doneCount < n && day < m.horizon()) {
-            // Tasks without remaining effort finish the moment they are ready; successors may start the same day.
-            boolean changed = true;
-            while (changed) {
-                changed = false;
-                for (int t : order) {
-                    if (!done[t] && pendingPreds[t] == 0 && ready[t] <= day && isZero(rem[t])) {
-                        start[t] = day;
-                        complete(m, t, day - 1, done, end, pendingPreds, ready);
-                        doneCount++;
-                        changed = true;
-                    }
-                }
+        int[] position = new int[n];
+        for (int i = 0; i < order.length; i++) {
+            position[order[i]] = i;
+        }
+        int[] pendingPreds = new int[n];
+        int[] ready = m.earliestStartDay().clone();
+        boolean[] blocked = new boolean[n];
+        PriorityQueue<Integer> placeable = new PriorityQueue<>((a, b) -> Integer.compare(position[a], position[b]));
+        for (int t = 0; t < n; t++) {
+            pendingPreds[t] = m.predecessors()[t].length;
+            if (pendingPreds[t] == 0) {
+                placeable.add(t);
             }
-            if (doneCount == n) {
-                break;
-            }
+        }
 
-            System.arraycopy(m.capacity(), 0, capLeft, 0, g);
-            int allocCount = 0;
-            long span = Long.MAX_VALUE;
-            int nextReady = Integer.MAX_VALUE;
-            for (int t : order) {
-                if (done[t] || pendingPreds[t] > 0) {
-                    continue;
-                }
-                if (ready[t] > day) {
-                    nextReady = Math.min(nextReady, ready[t]);
-                    continue;
-                }
-                long[] maxAlloc = m.maxAlloc()[t];
+        while (!placeable.isEmpty()) {
+            int t = placeable.poll();
+            int s = blocked[t] ? -1 : place(m, used, t, ready[t]);
+            if (s >= 0) {
+                int[] dur = m.duration()[t];
+                int longest = 0;
                 for (int k = 0; k < g; k++) {
-                    long r = rem[t][k];
-                    if (r <= 0) {
+                    if (dur[k] <= 0) {
                         continue;
                     }
-                    long a = Math.min(maxAlloc[k], Math.min(capLeft[k], r));
-                    if (a <= 0) {
-                        continue;
+                    longest = Math.max(longest, dur[k]);
+                    long c = m.crew()[t][k];
+                    for (int d = s; d < s + dur[k]; d++) {
+                        used[k][d] += c;
                     }
-                    capLeft[k] -= a;
-                    allocTask[allocCount] = t;
-                    allocGroup[allocCount] = k;
-                    allocAmount[allocCount] = a;
-                    allocCount++;
-                    span = Math.min(span, r / a);
-                    if (start[t] < 0) {
-                        start[t] = day;
+                    if (recordSegments) {
+                        segments.add(new Segment(t, k, s, s + dur[k] - 1, c));
                     }
                 }
+                start[t] = s;
+                end[t] = s + longest - 1; // a task without work ends the day before it starts
+                done[t] = true;
+            } else {
+                unfinished++;
             }
-
-            if (allocCount == 0) {
-                if (nextReady == Integer.MAX_VALUE) {
-                    break; // Remaining tasks need a group without capacity.
+            for (int succ : m.successors()[t]) {
+                if (done[t]) {
+                    ready[succ] = Math.max(ready[succ], end[t] + 1);
+                } else {
+                    blocked[succ] = true;
                 }
-                day = nextReady;
-                continue;
-            }
-
-            long steps = Math.min(span, (long) m.horizon() - day);
-            if (nextReady != Integer.MAX_VALUE) {
-                steps = Math.min(steps, nextReady - day);
-            }
-            int m1 = (int) steps;
-            for (int i = 0; i < allocCount; i++) {
-                rem[allocTask[i]][allocGroup[i]] -= allocAmount[i] * m1;
-                if (recordSegments) {
-                    segments.add(new Segment(allocTask[i], allocGroup[i], day, day + m1 - 1, allocAmount[i]));
-                }
-            }
-            day += m1;
-            for (int i = 0; i < allocCount; i++) {
-                int t = allocTask[i];
-                if (!done[t] && isZero(rem[t])) {
-                    complete(m, t, day - 1, done, end, pendingPreds, ready);
-                    doneCount++;
+                if (--pendingPreds[succ] == 0) {
+                    placeable.add(succ);
                 }
             }
         }
@@ -135,7 +98,7 @@ public final class ScheduleSimulator {
         Arrays.fill(projectFinish, -1);
         for (int t = 0; t < n; t++) {
             int pr = m.taskProject()[t];
-            int finish = done[t] ? end[t] : m.horizon();
+            int finish = done[t] ? end[t] : horizon;
             projectFinish[pr] = Math.max(projectFinish[pr], finish);
             if (start[t] >= 0) {
                 projectStart[pr] = Math.min(projectStart[pr], start[t]);
@@ -146,25 +109,39 @@ public final class ScheduleSimulator {
                 projectStart[i] = -1;
             }
         }
-        return new Result(start, end, done, n - doneCount, projectStart, projectFinish, segments);
+        return new Result(start, end, done, unfinished, projectStart, projectFinish, segments);
     }
 
-    private static void complete(SimModel m, int t, int endDay, boolean[] done, int[] end, int[] pendingPreds,
-                                 int[] ready) {
-        done[t] = true;
-        end[t] = endDay;
-        for (int s : m.successors()[t]) {
-            pendingPreds[s]--;
-            ready[s] = Math.max(ready[s], endDay + 1);
-        }
-    }
-
-    private static boolean isZero(long[] values) {
-        for (long v : values) {
-            if (v > 0) {
-                return false;
+    /** The first day from {@code earliest} on where every crew of {@code t} fits for its whole part; -1 if none. */
+    private static int place(SimModel m, long[][] used, int t, int earliest) {
+        int[] dur = m.duration()[t];
+        long[] crew = m.crew()[t];
+        int horizon = m.horizon();
+        int s = earliest;
+        while (true) {
+            int conflict = -1;
+            boolean fits = true;
+            for (int k = 0; k < m.groupCount(); k++) {
+                if (dur[k] <= 0) {
+                    continue;
+                }
+                if (dur[k] > horizon || s + dur[k] > horizon) {
+                    return -1;
+                }
+                long free = m.capacity()[k] - crew[k];
+                // The last conflicting day: no start on or before it can fit this crew.
+                for (int d = s + dur[k] - 1; d >= s; d--) {
+                    if (used[k][d] > free) {
+                        conflict = Math.max(conflict, d);
+                        fits = false;
+                        break;
+                    }
+                }
             }
+            if (fits) {
+                return s < horizon ? s : -1;
+            }
+            s = conflict + 1;
         }
-        return true;
     }
 }

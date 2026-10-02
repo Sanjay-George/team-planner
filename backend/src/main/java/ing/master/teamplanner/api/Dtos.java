@@ -13,8 +13,9 @@ public final class Dtos {
     private Dtos() {
     }
 
-    public record ScenarioDoc(UUID id, String name, LocalDate startDate, UUID parentId, int version,
-                              Instant updatedAt, List<GroupDto> groups, List<ProjectDto> projects,
+    /** {@code parallelPct}: the default parallel share of tasks, in percent (null = 80). */
+    public record ScenarioDoc(UUID id, String name, LocalDate startDate, Integer parallelPct, UUID parentId,
+                              int version, Instant updatedAt, List<GroupDto> groups, List<ProjectDto> projects,
                               List<TaskDto> tasks) {
     }
 
@@ -25,11 +26,13 @@ public final class Dtos {
                              LocalDate earliestStart, String color) {
     }
 
+    /** {@code parallelPct}: share of the work that can be split between people, in percent (null = default). */
     public record TaskDto(UUID id, UUID key, UUID projectId, String name, List<DemandDto> demands,
-                          List<UUID> dependsOn, LocalDate deadline) {
+                          List<UUID> dependsOn, LocalDate deadline, Integer parallelPct) {
     }
 
-    public record DemandDto(UUID groupId, BigDecimal effort, BigDecimal maxAlloc) {
+    /** {@code effort}: person-days for one person doing it alone; {@code people}: the crew, in steps of ½. */
+    public record DemandDto(UUID groupId, BigDecimal effort, BigDecimal people) {
     }
 
     public record ScenarioSummary(UUID id, String name, LocalDate startDate, UUID parentId, Instant updatedAt,

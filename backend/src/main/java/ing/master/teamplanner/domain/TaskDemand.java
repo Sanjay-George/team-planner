@@ -24,8 +24,9 @@ public class TaskDemand extends PanacheEntityBase {
     public UUID groupId;
     @Column(name = "effort_md")
     public BigDecimal effortMd;
-    @Column(name = "max_alloc_fte")
-    public BigDecimal maxAllocFte;
+    /** The crew: how many people of the team work on the task, start to finish. */
+    @Column(name = "people_fte")
+    public BigDecimal peopleFte;
 
     public static class Pk implements Serializable {
         public UUID taskId;

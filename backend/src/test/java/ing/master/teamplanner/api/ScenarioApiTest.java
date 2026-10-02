@@ -40,6 +40,17 @@ class ScenarioApiTest {
     }
 
     @Test
+    void crewsComeInWholeOrHalfPeople() {
+        Map<String, Object> doc = sample().getMap("");
+        Map<String, Object> task = ((List<Map<String, Object>>) doc.get("tasks")).get(0);
+        ((List<Map<String, Object>>) task.get("demands")).get(0).put("people", 0.3);
+
+        given().contentType(ContentType.JSON).body(doc).put("/api/scenarios/" + doc.get("id"))
+                .then().statusCode(400)
+                .body("errors", hasItem(containsString("people must be ½, 1, 1½, 2 and so on")));
+    }
+
+    @Test
     void staleVersionIsAConflict() {
         Map<String, Object> doc = sample().getMap("");
         String id = (String) doc.get("id");

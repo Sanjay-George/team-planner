@@ -59,7 +59,9 @@ const HISTORY_LIMIT = 100
 
 /** The editable part of a scenario: what autosave sends and what undo restores. */
 function contentOf(d: ScenarioDoc) {
-  return JSON.stringify({ name: d.name, startDate: d.startDate, groups: d.groups, projects: d.projects, tasks: d.tasks })
+  return JSON.stringify({
+    name: d.name, startDate: d.startDate, parallelPct: d.parallelPct, groups: d.groups, projects: d.projects, tasks: d.tasks,
+  })
 }
 
 /** An editable scenario, saved automatically shortly after each change, with undo/redo. */
@@ -197,10 +199,11 @@ function scenarioStore() {
   function restore(c: string) {
     const d = doc.value
     if (!d) return
-    const parsed = JSON.parse(c) as Pick<ScenarioDoc, 'name' | 'startDate' | 'groups' | 'projects' | 'tasks'>
+    const parsed = JSON.parse(c) as Pick<ScenarioDoc, 'name' | 'startDate' | 'parallelPct' | 'groups' | 'projects' | 'tasks'>
     current = c
     d.name = parsed.name
     d.startDate = parsed.startDate
+    d.parallelPct = parsed.parallelPct
     d.groups = parsed.groups
     d.projects = parsed.projects
     d.tasks = parsed.tasks

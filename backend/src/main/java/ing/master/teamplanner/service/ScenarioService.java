@@ -35,6 +35,9 @@ import ing.master.teamplanner.domain.TaskDependency;
 @ApplicationScoped
 public class ScenarioService {
 
+    /** Parallel share of tasks when a scenario doesn't set one, in percent. */
+    public static final int DEFAULT_PARALLEL_PCT = 80;
+
     @Inject
     EntityManager em;
 
@@ -72,24 +75,24 @@ public class ScenarioService {
         demands.stream()
                 .sorted((a, b) -> Integer.compare(groupOrder.get(a.groupId), groupOrder.get(b.groupId)))
                 .forEach(d -> demandsByTask.computeIfAbsent(d.taskId, k -> new ArrayList<>())
-                        .add(new DemandDto(d.groupId, d.effortMd, d.maxAllocFte)));
+                        .add(new DemandDto(d.groupId, d.effortMd, d.peopleFte)));
         Map<UUID, List<UUID>> depsByTask = new HashMap<>();
         deps.forEach(d -> depsByTask.computeIfAbsent(d.taskId, k -> new ArrayList<>()).add(d.dependsOnId));
 
-        return new ScenarioDoc(s.id, s.name, s.startDate, s.parentId, s.version, s.updatedAt,
+        return new ScenarioDoc(s.id, s.name, s.startDate, s.parallelPct, s.parentId, s.version, s.updatedAt,
                 groups.stream().map(g -> new GroupDto(g.id, g.key, g.name, g.capacityFte)).toList(),
                 projects.stream().map(p -> new ProjectDto(p.id, p.key, p.name, p.priority, p.deadline,
                         p.earliestStart, p.color)).toList(),
                 tasks.stream().map(t -> new TaskDto(t.id, t.key, t.projectId, t.name,
                         demandsByTask.getOrDefault(t.id, List.of()),
-                        depsByTask.getOrDefault(t.id, List.of()), t.deadline)).toList());
+                        depsByTask.getOrDefault(t.id, List.of()), t.deadline, t.parallelPct)).toList());
     }
 
     @Transactional
     public ScenarioDoc create(CreateScenario req) {
         String name = req == null || req.name() == null || req.name().isBlank() ? "New scenario" : req.name();
         LocalDate start = req == null || req.startDate() == null ? LocalDate.now() : req.startDate();
-        ScenarioDoc doc = new ScenarioDoc(null, name, start, null, 0, null, List.of(), List.of(), List.of());
+        ScenarioDoc doc = new ScenarioDoc(null, name, start, null, null, 0, null, List.of(), List.of(), List.of());
         return get(insert(doc, null));
     }
 
@@ -114,6 +117,7 @@ public class ScenarioService {
         }
         s.name = doc.name();
         s.startDate = doc.startDate();
+        s.parallelPct = doc.parallelPct();
         s.version++;
         s.updatedAt = Instant.now();
         deleteChildren(id);
@@ -154,7 +158,7 @@ public class ScenarioService {
         src.groups().forEach(g -> remap.put(g.id(), UUID.randomUUID()));
         src.projects().forEach(p -> remap.put(p.id(), UUID.randomUUID()));
         src.tasks().forEach(t -> remap.put(t.id(), UUID.randomUUID()));
-        return new ScenarioDoc(null, name, src.startDate(), parentId, 0, null,
+        return new ScenarioDoc(null, name, src.startDate(), src.parallelPct(), parentId, 0, null,
                 src.groups().stream().map(g -> new GroupDto(remap.get(g.id()), g.key(), g.name(), g.capacity()))
                         .toList(),
                 src.projects().stream().map(p -> new ProjectDto(remap.get(p.id()), p.key(), p.name(), p.priority(),
@@ -162,8 +166,8 @@ public class ScenarioService {
                 src.tasks().stream().map(t -> new TaskDto(remap.get(t.id()), t.key(), remap.get(t.projectId()),
                         t.name(),
                         t.demands().stream().map(d -> new DemandDto(remap.get(d.groupId()), d.effort(),
-                                d.maxAlloc())).toList(),
-                        t.dependsOn().stream().map(remap::get).toList(), t.deadline())).toList());
+                                d.people())).toList(),
+                        t.dependsOn().stream().map(remap::get).toList(), t.deadline(), t.parallelPct())).toList());
     }
 
     @Transactional
@@ -183,6 +187,7 @@ public class ScenarioService {
         s.id = UUID.randomUUID();
         s.name = doc.name();
         s.startDate = doc.startDate();
+        s.parallelPct = doc.parallelPct();
         s.parentId = parentId;
         s.createdAt = Instant.now();
         s.updatedAt = s.createdAt;
@@ -234,6 +239,7 @@ public class ScenarioService {
             e.key = t.key();
             e.name = t.name().trim();
             e.deadline = t.deadline();
+            e.parallelPct = t.parallelPct();
             e.sortIndex = i++;
             e.persist();
         }
@@ -244,7 +250,7 @@ public class ScenarioService {
                 e.taskId = t.id();
                 e.groupId = d.groupId();
                 e.effortMd = d.effort();
-                e.maxAllocFte = d.maxAlloc();
+                e.peopleFte = d.people();
                 e.persist();
             }
             for (UUID dep : t.dependsOn()) {
@@ -273,10 +279,11 @@ public class ScenarioService {
         for (TaskDto t : list(d.tasks())) {
             UUID id = t.id() != null ? t.id() : UUID.randomUUID();
             tasks.add(new TaskDto(id, t.key() != null ? t.key() : id, t.projectId(), t.name(), list(t.demands()),
-                    list(t.dependsOn()).stream().distinct().toList(), t.deadline()));
+                    list(t.dependsOn()).stream().distinct().toList(), t.deadline(), t.parallelPct()));
         }
-        return new ScenarioDoc(d.id(), d.name(), d.startDate(), d.parentId(), d.version(), d.updatedAt(), groups,
-                projects, tasks);
+        int parallel = d.parallelPct() != null ? d.parallelPct() : DEFAULT_PARALLEL_PCT;
+        return new ScenarioDoc(d.id(), d.name(), d.startDate(), parallel, d.parentId(), d.version(), d.updatedAt(),
+                groups, projects, tasks);
     }
 
     private Map<UUID, Long> counts(String jpql) {

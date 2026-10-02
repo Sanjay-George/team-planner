@@ -29,6 +29,9 @@ public final class ScenarioValidator {
         if (doc.startDate() == null) {
             errors.add("Scenario needs a start date.");
         }
+        if (doc.parallelPct() != null && !percent(doc.parallelPct())) {
+            errors.add("The default parallel share must be between 0 and 100%.");
+        }
 
         Map<UUID, GroupDto> groups = new HashMap<>();
         for (GroupDto g : list(doc.groups())) {
@@ -39,8 +42,9 @@ public final class ScenarioValidator {
             if (blank(g.name())) {
                 errors.add("A team has no name.");
             }
-            if (g.capacity() == null || g.capacity().signum() < 0 || !twoDecimals(g.capacity())) {
-                errors.add(label + ": size must be 0 or more, with at most 2 decimals.");
+            if (g.capacity() == null || g.capacity().signum() < 0 || !halves(g.capacity())) {
+                errors.add(label + ": size must be 0 or more, in whole or half people"
+                        + " (2.5 = two people and one at 50%).");
             }
         }
 
@@ -72,6 +76,9 @@ public final class ScenarioValidator {
             if (!projects.containsKey(t.projectId())) {
                 errors.add(label + " belongs to an unknown project.");
             }
+            if (t.parallelPct() != null && !percent(t.parallelPct())) {
+                errors.add(label + ": parallel share must be between 0 and 100%.");
+            }
             Set<UUID> seenGroups = new HashSet<>();
             for (DemandDto d : list(t.demands())) {
                 GroupDto g = groups.get(d.groupId());
@@ -86,10 +93,10 @@ public final class ScenarioValidator {
                 if (d.effort() == null || d.effort().signum() < 0 || !twoDecimals(d.effort())) {
                     errors.add(gl + ": person-days must be 0 or more, with at most 2 decimals.");
                 }
-                if (d.maxAlloc() == null || d.maxAlloc().signum() <= 0 || !twoDecimals(d.maxAlloc())) {
-                    errors.add(gl + ": max people must be more than 0, with at most 2 decimals.");
-                } else if (g.capacity() != null && d.maxAlloc().compareTo(g.capacity()) > 0) {
-                    errors.add(gl + ": max people (" + d.maxAlloc().stripTrailingZeros().toPlainString()
+                if (d.people() == null || d.people().signum() <= 0 || !halves(d.people())) {
+                    errors.add(gl + ": people must be ½, 1, 1½, 2 and so on.");
+                } else if (g.capacity() != null && d.people().compareTo(g.capacity()) > 0) {
+                    errors.add(gl + ": people (" + d.people().stripTrailingZeros().toPlainString()
                             + ") is more than the team size (" + g.capacity().stripTrailingZeros().toPlainString()
                             + ").");
                 }
@@ -148,6 +155,15 @@ public final class ScenarioValidator {
         stack.remove(stack.size() - 1);
         state.put(id, 2);
         return null;
+    }
+
+    /** Whole or half people: 0.5, 1, 1.5, … */
+    private static boolean halves(BigDecimal v) {
+        return v.multiply(BigDecimal.valueOf(2)).stripTrailingZeros().scale() <= 0;
+    }
+
+    private static boolean percent(int v) {
+        return v >= 0 && v <= 100;
     }
 
     private static boolean twoDecimals(BigDecimal v) {

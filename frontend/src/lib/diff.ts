@@ -27,7 +27,7 @@ export function baseline(doc: ScenarioDoc): Baseline {
 }
 
 export interface Change {
-  kind: 'start' | 'team' | 'project' | 'task'
+  kind: 'scenario' | 'team' | 'project' | 'task'
   /** Name in the what-if, or in the original when removed. */
   name: string
   what: 'added' | 'removed' | 'changed'
@@ -36,6 +36,7 @@ export interface Change {
 
 const num = (v: number | null | undefined) => (v === null || v === undefined ? 'none' : formatNumber(v))
 const date = (v: string | null | undefined) => (v ? formatDate(v) : 'none')
+const pct = (v: number | null) => (v === null ? 'default' : `${v}%`)
 const people = (v: number) => `${formatNumber(v)} ${v === 1 ? 'person' : 'people'}`
 
 /** Everything that differs from {@code base} in {@code other}, in reading order. Row order and colours are ignored. */
@@ -45,7 +46,10 @@ export function inputChanges(base: ScenarioDoc, other: ScenarioDoc): Change[] {
   const groupName = (bl: Baseline, id: string) => bl.doc.groups.find(g => g.id === id)?.name || 'Team'
 
   if (base.startDate !== other.startDate) {
-    out.push({ kind: 'start', name: 'Plan start', what: 'changed', text: `${date(base.startDate)} → ${date(other.startDate)}` })
+    out.push({ kind: 'scenario', name: 'Plan start', what: 'changed', text: `${date(base.startDate)} → ${date(other.startDate)}` })
+  }
+  if (base.parallelPct !== other.parallelPct) {
+    out.push({ kind: 'scenario', name: 'Default parallel share', what: 'changed', text: `${base.parallelPct}% → ${other.parallelPct}%` })
   }
 
   for (const g of other.groups) {
@@ -92,11 +96,11 @@ export function inputChanges(base: ScenarioDoc, other: ScenarioDoc): Change[] {
       const nd = t.demands.find(d => b.keyOf.get(d.groupId) === key)
       if (!b.groups.has(key) && od) continue // the whole team is gone; reported once above
       const team = nd ? groupName(b, nd.groupId) : groupName(a, od!.groupId)
-      if (!od) parts.push(`${team} added: ${num(nd!.effort)} person-days, max ${num(nd!.maxAlloc)}`)
+      if (!od) parts.push(`${team} added: ${num(nd!.effort)} person-days, ${num(nd!.people)} people`)
       else if (!nd) parts.push(`${team} no longer involved`)
       else {
         if (od.effort !== nd.effort) parts.push(`${team} person-days ${num(od.effort)} → ${num(nd.effort)}`)
-        if (od.maxAlloc !== nd.maxAlloc) parts.push(`${team} max people ${num(od.maxAlloc)} → ${num(nd.maxAlloc)}`)
+        if (od.people !== nd.people) parts.push(`${team} people ${num(od.people)} → ${num(nd.people)}`)
       }
     }
     const oDeps = new Set(o.dependsOn.map(id => a.keyOf.get(id)!))
@@ -106,6 +110,7 @@ export function inputChanges(base: ScenarioDoc, other: ScenarioDoc): Change[] {
     if (added.length) parts.push(`now waits for ${added.join(', ')}`)
     if (dropped.length) parts.push(`no longer waits for ${dropped.join(', ')}`)
     if (o.deadline !== t.deadline) parts.push(`deadline ${date(o.deadline)} → ${date(t.deadline)}`)
+    if (o.parallelPct !== t.parallelPct) parts.push(`parallel ${pct(o.parallelPct)} → ${pct(t.parallelPct)}`)
     if (parts.length) out.push({ kind: 'task', name: t.name, what: 'changed', text: parts.join(', ') })
   }
   for (const o of base.tasks) {

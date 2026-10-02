@@ -66,8 +66,9 @@ public final class ProblemBuilder {
             }
         }
 
-        long[][] effort = new long[n][g];
-        long[][] maxAlloc = new long[n][g];
+        int defaultParallel = doc.parallelPct() != null ? doc.parallelPct() : ScenarioService.DEFAULT_PARALLEL_PCT;
+        long[][] crew = new long[n][g];
+        int[][] duration = new int[n][g];
         int[][] preds = new int[n][];
         List<List<Integer>> succ = new ArrayList<>();
         int[] earliest = new int[n];
@@ -87,10 +88,11 @@ public final class ProblemBuilder {
                 taskHasDeadline[t] = true;
                 taskDeadlineDay[t] = cal.indexOnOrBefore(task.deadline());
             }
+            int parallel = task.parallelPct() != null ? task.parallelPct() : defaultParallel;
             for (DemandDto d : nullSafe(task.demands())) {
                 int k = groupIdx.get(d.groupId());
-                effort[t][k] = centi(d.effort());
-                maxAlloc[t][k] = centi(d.maxAlloc());
+                crew[t][k] = centi(d.people());
+                duration[t][k] = duration(centi(d.effort()), crew[t][k], parallel);
             }
             List<UUID> deps = nullSafe(task.dependsOn());
             preds[t] = new int[deps.size()];
@@ -105,7 +107,7 @@ public final class ProblemBuilder {
             succs[t] = succ.get(t).stream().mapToInt(Integer::intValue).toArray();
         }
 
-        SimModel model = new SimModel(n, g, capacity, effort, maxAlloc, preds, succs, earliest, taskProject,
+        SimModel model = new SimModel(n, g, capacity, crew, duration, preds, succs, earliest, taskProject,
                 taskDeadlineDay, taskHasDeadline, projectPriority, deadlineDay, hasDeadline, SimModel.DEFAULT_HORIZON);
 
         List<PlanTask> planTasks = new ArrayList<>(n);
@@ -186,6 +188,24 @@ public final class ProblemBuilder {
             result.add(pos, t);
         }
         return result.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    /**
+     * Working days a crew needs for its part (Amdahl's law): {@code effort × (p + heads × (1 − p)) / people}, rounded
+     * up. Effort is what one person alone would need; only the parallel share {@code p} is split between the heads
+     * (a crew of 1.5 is two heads, one at 50%). Effort and crew in centi-units, {@code parallelPct} in percent.
+     */
+    static int duration(long effort, long crew, int parallelPct) {
+        if (effort <= 0) {
+            return 0;
+        }
+        if (crew <= 0) {
+            return Integer.MAX_VALUE;
+        }
+        long heads = (crew + 99) / 100;
+        long num = effort * (parallelPct + heads * (100 - parallelPct));
+        long den = crew * 100;
+        return (int) Math.min(Integer.MAX_VALUE, (num + den - 1) / den);
     }
 
     public static long centi(BigDecimal value) {

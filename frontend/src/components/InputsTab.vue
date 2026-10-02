@@ -8,7 +8,8 @@ import { useToast } from 'primevue/usetoast'
 import { uuid, type Group, type ScenarioDoc, type Task } from '../api'
 import { baseline as baselineOf } from '../lib/diff'
 import { formatDate, formatNumber, PROJECT_COLORS } from '../lib/format'
-import { daysCol, dependentsOf, issueKey, maxCol, type Issue, type Table } from '../lib/validate'
+import { crewDays, DEFAULT_PARALLEL_PCT } from '../lib/crew'
+import { daysCol, dependentsOf, issueKey, PARALLEL_COL, peopleCol, type Issue, type Table } from '../lib/validate'
 import { scenarioStoreKey, useScenario } from '../store'
 import DataGrid from './grid/DataGrid.vue'
 import type { GridApi, GridColumn, GridRow, MoveTarget } from './grid/types'
@@ -93,6 +94,7 @@ function taskChanged(row: GridRow, col: GridColumn) {
     return o.name !== t.name ? was(o.name) : undefined
   }
   if (col.key === 'deadline') return o.deadline !== t.deadline ? was(formatDate(o.deadline)) : undefined
+  if (col.key === PARALLEL_COL) return o.parallelPct !== t.parallelPct ? was(o.parallelPct === null ? '' : `${o.parallelPct}%`) : undefined
   if (col.key === 'deps') {
     const mine = t.dependsOn.map(id => keyOf(id)).sort().join()
     const theirs = o.dependsOn.map(id => bl!.keyOf.get(id)).sort().join()
@@ -104,8 +106,8 @@ function taskChanged(row: GridRow, col: GridColumn) {
   const d = t.demands.find(x => x.groupId === c.group.id)
   if (!og) return d ? 'This team is new in the what-if' : undefined
   const od = o.demands.find(x => x.groupId === og.id)
-  const mineV = d ? (c.kind === 'days' ? d.effort : d.maxAlloc) : null
-  const theirsV = od ? (c.kind === 'days' ? od.effort : od.maxAlloc) : null
+  const mineV = d ? (c.kind === 'days' ? d.effort : d.people) : null
+  const theirsV = od ? (c.kind === 'days' ? od.effort : od.people) : null
   return mineV !== theirsV ? was(numText(theirsV)) : undefined
 }
 
@@ -225,9 +227,10 @@ const taskColumns = computed<GridColumn[]>(() => [
           + `Leave empty if ${team} isn't involved.`,
       },
       {
-        key: maxCol(g.id), header: 'Max people', type: 'number' as const, width: 124, group: g.name || 'Team',
-        help: `How many people from ${team} can work on this task at the same time, at most. `
-          + '1 = one person full-time, 0.5 = one person half of their time, 2 = two people side by side.',
+        key: peopleCol(g.id), header: 'People', type: 'number' as const, width: 110, group: g.name || 'Team',
+        help: `How many people from ${team} work on this task, from start to finish. The task waits until they are `
+          + 'all free. Whole or half people: ½ = one person at 50% (for example a lead), 1.5 = one full-time and '
+          + 'one at 50%, 2 = two people.',
       },
     ]
   }),
@@ -238,6 +241,11 @@ const taskColumns = computed<GridColumn[]>(() => [
   {
     key: 'deadline', header: 'Deadline', type: 'date', width: 160,
     help: 'Optional. The date this task must be finished by. Meeting deadlines counts more than priority.',
+  },
+  {
+    key: PARALLEL_COL, header: 'Parallel %', type: 'number', width: 130,
+    help: 'How much of the work can be split between people. At 100%, two people take half the time; at 0%, a '
+      + `second person doesn't help at all. Empty = the scenario's default (${doc.value.parallelPct ?? DEFAULT_PARALLEL_PCT}%).`,
   },
 ])
 
@@ -252,13 +260,13 @@ const taskRows = computed<GridRow[]>(() => doc.value.projects.flatMap(p => {
 }))
 
 const taskById = computed(() => new Map(doc.value.tasks.map(t => [t.id, t])))
-// Max share typed earlier for a team, kept while its days are cleared, so retyping days doesn't reset it.
-const rememberedMax = new Map<string, number>()
+// Crew typed earlier for a team, kept while its days are cleared, so retyping days doesn't reset it.
+const rememberedPeople = new Map<string, number>()
 
-function parseCol(key: string): { kind: 'days' | 'max'; group: Group } | null {
+function parseCol(key: string): { kind: 'days' | 'people'; group: Group } | null {
   const [kind, gid] = key.split(':')
   const group = doc.value.groups.find(g => g.id === gid)
-  return (kind === 'days' || kind === 'max') && group ? { kind, group } : null
+  return (kind === 'days' || kind === 'people') && group ? { kind, group } : null
 }
 
 function getTask(row: GridRow, col: GridColumn) {
@@ -267,13 +275,14 @@ function getTask(row: GridRow, col: GridColumn) {
   if (col.key === 'name') return t.name
   if (col.key === 'deps') return t.dependsOn
   if (col.key === 'deadline') return t.deadline ?? null
+  if (col.key === PARALLEL_COL) return t.parallelPct
   const c = parseCol(col.key)
   const d = c && t.demands.find(x => x.groupId === c.group.id)
   if (!d) return null
-  return c.kind === 'days' ? d.effort : d.maxAlloc
+  return c.kind === 'days' ? d.effort : d.people
 }
 
-function defaultMax(g: Group) {
+function defaultPeople(g: Group) {
   return typeof g.capacity === 'number' && g.capacity > 0 ? Math.min(1, g.capacity) : 1
 }
 
@@ -283,40 +292,50 @@ function setTask(row: GridRow, col: GridColumn, v: unknown) {
   if (col.key === 'name') { t.name = String(v ?? ''); return }
   if (col.key === 'deps') { t.dependsOn = Array.isArray(v) ? v.filter(id => id !== t.id) : []; return }
   if (col.key === 'deadline') { t.deadline = (v as string | null) ?? null; return }
+  if (col.key === PARALLEL_COL) { t.parallelPct = (v as number | null) ?? null; return }
   const c = parseCol(col.key)
   if (!c) return
   const memo = `${t.id}|${c.group.id}`
   const d = t.demands.find(x => x.groupId === c.group.id)
   if (c.kind === 'days') {
     if (v == null) {
-      if (d) rememberedMax.set(memo, d.maxAlloc)
+      if (d) rememberedPeople.set(memo, d.people)
       t.demands = t.demands.filter(x => x.groupId !== c.group.id)
     } else if (d) {
       d.effort = v as number
     } else {
-      t.demands.push({ groupId: c.group.id, effort: v as number, maxAlloc: rememberedMax.get(memo) ?? defaultMax(c.group) })
+      t.demands.push({ groupId: c.group.id, effort: v as number, people: rememberedPeople.get(memo) ?? defaultPeople(c.group) })
     }
   } else if (d) {
-    d.maxAlloc = v == null ? defaultMax(c.group) : (v as number)
+    d.people = v == null ? defaultPeople(c.group) : (v as number)
   }
 }
 
 function taskReadonly(row: GridRow, col: GridColumn) {
-  return col.key.startsWith('max:') && getTask(row, { ...col, key: col.key.replace('max:', 'days:') }) === null
+  return col.key.startsWith('people:') && getTask(row, { ...col, key: col.key.replace('people:', 'days:') }) === null
 }
 
-/** Tooltips on the max-people cells: the shortest time the team's part can take. */
+const parallelOf = (t: Task) => t.parallelPct ?? doc.value.parallelPct ?? DEFAULT_PARALLEL_PCT
+
+/** Tooltips on the crew and parallel cells: how long the team's part takes, and how much team time it uses. */
 function taskHint(row: GridRow, col: GridColumn) {
-  const c = parseCol(col.key)
-  if (!c || c.kind !== 'max') return undefined
   const t = taskById.value.get(row.id)
-  const d = t?.demands.find(x => x.groupId === c.group.id)
+  if (!t) return undefined
+  if (col.key === PARALLEL_COL) {
+    return t.parallelPct === null ? `Empty: uses the scenario's default, ${parallelOf(t)}%.` : undefined
+  }
+  const c = parseCol(col.key)
+  if (!c || c.kind !== 'people') return undefined
+  const d = t.demands.find(x => x.groupId === c.group.id)
   const team = c.group.name || 'this team'
   if (!d) return `Enter person-days for ${team} first.`
-  if (!(d.maxAlloc > 0) || !(d.effort >= 0)) return undefined
-  const days = Math.ceil(d.effort / d.maxAlloc - 1e-9)
-  return `${formatNumber(d.effort)} person-days with at most ${formatNumber(d.maxAlloc)} `
-    + `${d.maxAlloc === 1 ? 'person' : 'people'} at a time: ${team}'s part takes at least ${plural(days, 'working day')}.`
+  if (!(d.people > 0) || !(d.effort >= 0)) return undefined
+  const days = crewDays(d.effort, d.people, parallelOf(t))
+  const used = days * d.people
+  const people = `${formatNumber(d.people)} ${d.people === 1 ? 'person' : 'people'}`
+  return `${formatNumber(d.effort)} person-days with ${people} at ${parallelOf(t)}% parallel: `
+    + `${team}'s part takes ${plural(days, 'working day')}`
+    + (used > d.effort + 1e-9 ? ` and uses ${formatNumber(used)} person-days of the team's time.` : '.')
 }
 
 function depsText(row: GridRow) {
@@ -327,7 +346,7 @@ function depsText(row: GridRow) {
 function createTask(row: GridRow, name: string) {
   const projectId = row.id.slice('new:'.length)
   const id = uuid()
-  const task: Task = { id, key: id, projectId, name, demands: [], dependsOn: [], deadline: null }
+  const task: Task = { id, key: id, projectId, name, demands: [], dependsOn: [], deadline: null, parallelPct: null }
   const tasks = doc.value.tasks
   let at = tasks.length
   for (let i = tasks.length - 1; i >= 0; i--) {
@@ -466,9 +485,10 @@ const tableIssues = computed(() => store.issues.filter(i => i.table !== 'scenari
       <header>
         <h3>Tasks</h3>
         <p>
-          For each team, <strong>person-days</strong> is the total work and <strong>max people</strong> is how many of
-          the team can work on the task at the same time. Together they set the shortest duration: 20 person-days with
-          max 2 people takes at least 10 working days.
+          For each team, <strong>person-days</strong> is the work for one person alone and <strong>people</strong> is the
+          crew that works on it from start to finish; the task waits until its whole crew is free. Only the
+          <strong>parallel</strong> share of the work splits between people: 20 person-days with 2 people at 80% takes
+          12 working days, not 10.
         </p>
       </header>
       <p v-if="!doc.projects.length" class="empty">Add a project first; its tasks are listed here.</p>

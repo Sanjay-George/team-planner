@@ -5,13 +5,15 @@ export interface Project {
   id: string; key: string; name: string; priority: number
   deadline: string | null; earliestStart: string | null; color: string | null
 }
-export interface Demand { groupId: string; effort: number; maxAlloc: number }
+/** {@code effort}: person-days for one person alone; {@code people}: the crew, start to finish, in steps of ½. */
+export interface Demand { groupId: string; effort: number; people: number }
+/** {@code parallelPct}: how much of the work can be split between people, in percent; null = the scenario default. */
 export interface Task {
   id: string; key: string; projectId: string; name: string
-  demands: Demand[]; dependsOn: string[]; deadline: string | null
+  demands: Demand[]; dependsOn: string[]; deadline: string | null; parallelPct: number | null
 }
 export interface ScenarioDoc {
-  id: string; name: string; startDate: string; parentId: string | null
+  id: string; name: string; startDate: string; parallelPct: number; parentId: string | null
   version: number; updatedAt: string
   groups: Group[]; projects: Project[]; tasks: Task[]
 }

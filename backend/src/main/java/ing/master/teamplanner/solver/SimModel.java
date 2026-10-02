@@ -1,15 +1,15 @@
 package ing.master.teamplanner.solver;
 
 /**
- * Immutable, index-based scheduling input. Effort is in centi-man-days, capacity and allocation in centi-FTE,
- * so one day at allocation {@code a} burns {@code a} units of effort.
+ * Immutable, index-based scheduling input. Capacity and crews are in centi-FTE. {@code crew[t][k]} people of team
+ * {@code k} work on task {@code t} for {@code duration[t][k]} working days (0 = the team isn't needed).
  */
 public record SimModel(
         int taskCount,
         int groupCount,
         long[] capacity,
-        long[][] effort,
-        long[][] maxAlloc,
+        long[][] crew,
+        int[][] duration,
         int[][] predecessors,
         int[][] successors,
         int[] earliestStartDay,

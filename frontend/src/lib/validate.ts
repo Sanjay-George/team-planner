@@ -1,4 +1,5 @@
 import type { ScenarioDoc, Task } from '../api'
+import { isHalfStep } from './crew'
 import { hasTwoDecimalsAtMost } from './format'
 
 /** Mirrors backend ScenarioValidator, but points at cells so the grid can mark them. */
@@ -14,7 +15,10 @@ export interface Issue {
 }
 
 export const daysCol = (groupId: string) => `days:${groupId}`
-export const maxCol = (groupId: string) => `max:${groupId}`
+export const peopleCol = (groupId: string) => `people:${groupId}`
+export const PARALLEL_COL = 'parallel'
+
+const isPercent = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100
 
 export function issueKey(rowId: string, col: string) {
   return `${rowId}|${col}`
@@ -27,6 +31,7 @@ export function validate(doc: ScenarioDoc): Issue[] {
 
   if (!doc.name.trim()) add('scenario', doc.id, 'name', 'Scenario', 'Give the scenario a name.')
   if (!doc.startDate) add('scenario', doc.id, 'startDate', 'Scenario', 'Pick the date the plan starts.')
+  if (!isPercent(doc.parallelPct)) add('scenario', doc.id, 'parallelPct', 'Scenario', 'The default parallel share must be a whole number from 0 to 100%.')
 
   const groups = new Map(doc.groups.map(g => [g.id, g]))
   for (const g of doc.groups) {
@@ -34,7 +39,7 @@ export function validate(doc: ScenarioDoc): Issue[] {
     if (!g.name.trim()) add('groups', g.id, 'name', where, 'Give the team a name.')
     const c = g.capacity
     if (typeof c !== 'number' || Number.isNaN(c) || c < 0) add('groups', g.id, 'capacity', where, 'Team size must be 0 or more.')
-    else if (!hasTwoDecimalsAtMost(c)) add('groups', g.id, 'capacity', where, 'Use at most 2 decimals.')
+    else if (!isHalfStep(c)) add('groups', g.id, 'capacity', where, 'Use whole or half people: 2.5 = two people and one at 50%.')
   }
 
   for (const p of doc.projects) {
@@ -46,6 +51,9 @@ export function validate(doc: ScenarioDoc): Issue[] {
   for (const t of doc.tasks) {
     const where = t.name.trim() ? `Task "${t.name}"` : 'A task'
     if (!t.name.trim()) add('tasks', t.id, 'name', where, 'Give the task a name.')
+    if (t.parallelPct !== null && !isPercent(t.parallelPct)) {
+      add('tasks', t.id, PARALLEL_COL, where, 'Parallel share must be a whole number from 0 to 100%, or empty for the default.')
+    }
     for (const d of t.demands) {
       const g = groups.get(d.groupId)
       if (!g) continue
@@ -55,12 +63,12 @@ export function validate(doc: ScenarioDoc): Issue[] {
       } else if (!hasTwoDecimalsAtMost(d.effort)) {
         add('tasks', t.id, daysCol(g.id), w, 'Use at most 2 decimals.')
       }
-      if (typeof d.maxAlloc !== 'number' || Number.isNaN(d.maxAlloc) || d.maxAlloc <= 0) {
-        add('tasks', t.id, maxCol(g.id), w, 'Max people must be more than 0.')
-      } else if (!hasTwoDecimalsAtMost(d.maxAlloc)) {
-        add('tasks', t.id, maxCol(g.id), w, 'Use at most 2 decimals.')
-      } else if (typeof g.capacity === 'number' && d.maxAlloc > g.capacity) {
-        add('tasks', t.id, maxCol(g.id), w, `Max people can't be more than the team size (${g.capacity}).`)
+      if (typeof d.people !== 'number' || Number.isNaN(d.people) || d.people <= 0) {
+        add('tasks', t.id, peopleCol(g.id), w, 'People must be more than 0.')
+      } else if (!isHalfStep(d.people)) {
+        add('tasks', t.id, peopleCol(g.id), w, 'Use whole or half people: ½ = one person at 50%, 1.5, 2, …')
+      } else if (typeof g.capacity === 'number' && d.people > g.capacity) {
+        add('tasks', t.id, peopleCol(g.id), w, `People can't be more than the team size (${g.capacity}).`)
       }
     }
   }

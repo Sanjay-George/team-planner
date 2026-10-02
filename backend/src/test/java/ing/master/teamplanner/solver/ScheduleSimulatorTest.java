@@ -3,7 +3,6 @@ package ing.master.teamplanner.solver;
 import static ing.master.teamplanner.solver.TestScenarios.d;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -39,7 +38,7 @@ class ScheduleSimulatorTest {
     }
 
     @Test
-    void sharedCapacityGoesToEarlierTaskFirstThenFlowsBack() {
+    void taskWaitsForItsWholeCrewInsteadOfTakingLeftovers() {
         var s = new TestScenarios();
         UUID po = s.group("po", "1.5");
         UUID p = s.project("p", 1);
@@ -48,11 +47,94 @@ class ScheduleSimulatorTest {
 
         var r = run(s, a, b);
         assertEquals(9, r.end()[s.index(a)]);
-        // b: 10 days at 0.5 (5 md), then 5 days at 1.0
-        assertEquals(14, r.end()[s.index(b)]);
+        // Only ½ is free while a runs, so b waits and then gets its crew of 1 for its whole duration.
+        assertEquals(10, r.start()[s.index(b)]);
         var bSegments = r.segments().stream().filter(x -> x.task() == s.index(b)).toList();
-        assertEquals(List.of(new ScheduleSimulator.Segment(1, 0, 0, 9, 50),
-                new ScheduleSimulator.Segment(1, 0, 10, 14, 100)), bSegments);
+        assertEquals(List.of(new ScheduleSimulator.Segment(1, 0, 10, 19, 100)), bSegments);
+    }
+
+    @Test
+    void laterTasksFillGapsWithoutDelayingEarlierOnes() {
+        var s = new TestScenarios();
+        UUID dev = s.group("dev", "2");
+        UUID p = s.project("p", 1);
+        UUID a = s.task(p, "a", List.of(), d(dev, "10", "1"));
+        UUID pair = s.task(p, "pair", List.of(), d(dev, "4", "2"));
+        UUID small = s.task(p, "small", List.of(), d(dev, "5", "1"));
+        UUID big = s.task(p, "big", List.of(), d(dev, "12", "1"));
+
+        var r = run(s, a, pair, small, big);
+        assertEquals(0, r.start()[s.index(a)]);
+        // pair needs both devs, so it waits for a; its slot (days 10–11) is kept for it.
+        assertEquals(10, r.start()[s.index(pair)]);
+        assertEquals(11, r.end()[s.index(pair)]);
+        // small fits in the free dev's time before then...
+        assertEquals(0, r.start()[s.index(small)]);
+        // ...but big would run into pair's days, so it goes after pair.
+        assertEquals(12, r.start()[s.index(big)]);
+    }
+
+    @Test
+    void teamsOfATaskStartTogetherAndLeaveWhenTheirPartIsDone() {
+        var s = new TestScenarios();
+        UUID dev = s.group("dev", "1");
+        UUID po = s.group("po", "1");
+        UUID p = s.project("p", 1);
+        UUID x = s.task(p, "x", List.of(), d(dev, "10", "1"));
+        UUID y = s.task(p, "y", List.of(), d(dev, "2", "1"), d(po, "5", "1"));
+
+        var r = run(s, x, y);
+        // PO is free from day 0, but y starts when Dev is free too.
+        assertEquals(10, r.start()[s.index(y)]);
+        assertEquals(14, r.end()[s.index(y)]);
+        var ySegments = r.segments().stream().filter(seg -> seg.task() == s.index(y)).toList();
+        assertEquals(List.of(new ScheduleSimulator.Segment(1, 0, 10, 11, 100),
+                new ScheduleSimulator.Segment(1, 1, 10, 14, 100)), ySegments);
+    }
+
+    @Test
+    void parallelShareMakesBiggerCrewsLessEfficient() {
+        var s = new TestScenarios();
+        s.parallelPct = 80;
+        UUID dev = s.group("dev", "3");
+        UUID p = s.project("p", 1);
+        UUID one = s.task(p, "one", List.of(), d(dev, "20", "1"));
+        UUID two = s.task(p, "two", List.of(), d(dev, "20", "2"));
+        UUID half = s.task(p, "half", List.of(), d(dev, "20", "0.5"));
+        UUID oneAndHalf = s.task(p, "one and a half", List.of(), d(dev, "20", "1.5"));
+        UUID serial = s.task(p, "serial", null, 0, List.of(), d(dev, "20", "2"));
+        SimModel m = ProblemBuilder.build(s.doc(), null).model();
+
+        // days = person-days × (p + heads × (1 − p)) / people
+        assertEquals(20, m.duration()[s.index(one)][0]);
+        assertEquals(12, m.duration()[s.index(two)][0]); // 20 × 1.2 / 2
+        assertEquals(40, m.duration()[s.index(half)][0]); // one head at 50%: no overhead
+        assertEquals(16, m.duration()[s.index(oneAndHalf)][0]); // two heads: 20 × 1.2 / 1.5
+        assertEquals(20, m.duration()[s.index(serial)][0]); // 0% parallel: a second person adds nothing
+    }
+
+    @Test
+    void durationsRoundUpToWholeWorkingDays() {
+        var s = new TestScenarios();
+        UUID dev = s.group("dev", "2");
+        UUID p = s.project("p", 1);
+        UUID t = s.task(p, "t", List.of(), d(dev, "3", "2"));
+
+        var r = run(s, t);
+        assertEquals(1, r.end()[0]); // 1.5 days → 2
+    }
+
+    @Test
+    void successorsOfUnfinishedWorkAreUnfinishedToo() {
+        var s = new TestScenarios();
+        UUID dev = s.group("dev", "1");
+        UUID p = s.project("p", 1);
+        UUID a = s.task(p, "a", List.of(), d(dev, "2000", "1"));
+        UUID b = s.task(p, "b", List.of(a), d(dev, "1", "1"));
+
+        var r = run(s, a, b);
+        assertFalse(r.finished()[s.index(b)]);
+        assertEquals(2, r.unfinished());
     }
 
     @Test
@@ -67,20 +149,6 @@ class ScheduleSimulatorTest {
         var cal = new WorkCalendar(TestScenarios.MONDAY);
         assertEquals(LocalDate.of(2026, 10, 9), cal.dateOf(r.end()[s.index(a)]));
         assertEquals(LocalDate.of(2026, 10, 12), cal.dateOf(r.start()[s.index(b)]));
-    }
-
-    @Test
-    void fractionalAllocationIsExact() {
-        var s = new TestScenarios();
-        UUID po = s.group("po", "1");
-        UUID p = s.project("p", 1);
-        UUID t = s.task(p, "t", List.of(), d(po, "3", "0.33"));
-
-        var r = run(s, t);
-        // 9 days at 0.33 = 2.97, day 10 takes the remaining 0.03
-        assertEquals(9, r.end()[0]);
-        assertTrue(r.finished()[0]);
-        assertEquals(new ScheduleSimulator.Segment(0, 0, 9, 9, 3), r.segments().get(1));
     }
 
     @Test

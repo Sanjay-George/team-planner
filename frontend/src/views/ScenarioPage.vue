@@ -3,7 +3,9 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch }
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import Button from 'primevue/button'
 import DatePicker from 'primevue/datepicker'
+import InputNumber from 'primevue/inputnumber'
 import { ApiError } from '../api'
+import { PARALLEL_HELP } from '../lib/crew'
 import { useScenario, useWhatIf } from '../store'
 import InputsTab from '../components/InputsTab.vue'
 import SaveStatus from '../components/shell/SaveStatus.vue'
@@ -115,6 +117,11 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
           <DatePicker v-model="startDate" date-format="d M yy" show-icon icon-display="input" size="small"
                       :manual-input="false" class="start-picker" />
         </label>
+        <label v-tooltip.bottom="PARALLEL_HELP" class="start">
+          Parallel by default
+          <InputNumber v-model="store.doc.parallelPct" :min="0" :max="100" suffix="%" :allow-empty="false" size="small"
+                       input-class="parallel-input" aria-label="Default parallel share" />
+        </label>
         <span v-if="store.doc.parentId" class="muted">Copy of another scenario</span>
       </div>
       <nav class="tabs">
@@ -155,6 +162,7 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
 .meta-row { display: flex; align-items: center; gap: 16px; margin: 4px 0 16px; color: var(--p-text-muted-color); }
 .start { display: inline-flex; align-items: center; gap: 8px; }
 .start-picker { width: 11rem; }
+.start :deep(.parallel-input) { width: 4.5rem; }
 .muted { color: var(--p-text-muted-color); }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--p-content-border-color); }
 .tab {

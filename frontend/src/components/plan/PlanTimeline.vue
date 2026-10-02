@@ -6,9 +6,10 @@ import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
 import SelectButton from 'primevue/selectbutton'
 import type { AllocSegment, Group, GroupLoad, PlanResult, ProjectResult, ScenarioDoc, TaskResult } from '../../api'
+import { DEFAULT_PARALLEL_PCT } from '../../lib/crew'
 import { formatDate, formatNumber, todayIso } from '../../lib/format'
 import {
-  busyWith, DAY_MS, isoOf, isoWeek, readiness, teamSlices, utc, utilisation, workCalendar,
+  DAY_MS, isoOf, isoWeek, readiness, teamSlices, utc, utilisation, workCalendar,
   type Readiness, type TimelineLink, type TimelineMark,
 } from './insights'
 import TimelineOverview, { type OverviewBar } from './TimelineOverview.vue'
@@ -191,18 +192,7 @@ const query = ref('')
 const q = computed(() => query.value.trim().toLowerCase())
 const matches = (t: TaskResult) => !q.value || t.name.toLowerCase().includes(q.value) || projectName(t.projectId).toLowerCase().includes(q.value)
 
-/** A stretch inside a task where one of its teams has nobody on it because the team is fully booked. */
-interface Gap { fromDay: number; toDay: number }
-interface Lane { group: Group; segs: Seg[]; gaps: Gap[] }
-
-function gapsOf(segs: Seg[], startDay: number | null): Gap[] {
-  const out: Gap[] = []
-  if (startDay !== null && segs.length && segs[0].fromDay > startDay) out.push({ fromDay: startDay, toDay: segs[0].fromDay - 1 })
-  for (let i = 0; i + 1 < segs.length; i++) {
-    if (segs[i + 1].fromDay > segs[i].toDay + 1) out.push({ fromDay: segs[i].toDay + 1, toDay: segs[i + 1].fromDay - 1 })
-  }
-  return out
-}
+interface Lane { group: Group; segs: Seg[] }
 type Row =
   | { kind: 'project'; id: string; project: ProjectResult; color: string; count: number; height: number }
   | { kind: 'task'; id: string; task: TaskResult; color: string; lanes: Lane[]; wait?: Readiness; height: number }
@@ -232,10 +222,7 @@ const rows = computed<Row[]>(() => {
       out.push({ kind: 'project', id: p.projectId, project: p, color, count: tasks.length, height: 42 })
       if (collapsed.value.has(p.projectId) && !q.value) continue
       for (const t of tasks) {
-        const lanes = groups.value.map(g => {
-          const segs = merge(t.allocations, g.id)
-          return { group: g, segs, gaps: gapsOf(segs, t.startDay) }
-        }).filter(l => l.segs.length)
+        const lanes = groups.value.map(g => ({ group: g, segs: merge(t.allocations, g.id) })).filter(l => l.segs.length)
         const wait = ready.value.get(t.taskId)
         out.push({ kind: 'task', id: t.taskId, task: t, color, lanes, wait, height: Math.max(38, 10 + lanes.length * LANE_H) })
       }
@@ -298,6 +285,7 @@ const shortFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'sh
 const short = (d: string) => shortFmt.format(new Date(utc(d)))
 const pillFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 const workingDays = (s: Seg) => s.toDay - s.fromDay + 1
+const parallelOf = (t: TaskResult) => docTask(t.taskId)?.parallelPct ?? props.doc.parallelPct ?? DEFAULT_PARALLEL_PCT
 const names = (list: string[], max = 3) =>
   list.length <= max ? list.join(', ') : `${list.slice(0, max).join(', ')} and ${list.length - max} more`
 
@@ -314,8 +302,13 @@ function readyText(r: Readiness) {
   if (r.because.kind === 'notBefore') return `${when}, the project's "not before" date`
   return `${when}, the plan start`
 }
-const waitText = (r: Readiness) =>
-  `${plural(r.waited, 'working day')}: ${names(r.busyTeams)} ${r.busyTeams.length === 1 ? 'was' : 'were'} fully booked`
+/** "Dev didn't have 2 people free for the whole task": the crews that kept a task waiting. */
+const crewText = (r: Readiness) => {
+  const teams = names(r.busyTeams.map(b => b.name))
+  const crews = r.busyTeams.length === 1 ? people(r.busyTeams[0].crew) : `${names(r.busyTeams.map(b => peopleShort(b.crew)))} people`
+  return `${teams} didn't have ${crews} free for the whole task`
+}
+const waitText = (r: Readiness) => `${plural(r.waited, 'working day')}: ${crewText(r)}`
 
 // ---- Focus, dependencies ----
 
@@ -429,15 +422,19 @@ function taskTip(e: MouseEvent, t: TaskResult, focusGroup?: string): Tip {
     const segs = merge(t.allocations, g.id)
     if (!segs.length) continue
     const d = task?.demands.find(x => x.groupId === g.id)
-    const slowed = d && segs.some(s => s.fte < d.maxAlloc - 1e-9)
-    const work = d ? ` · ${formatNumber(d.effort)} person-days, max ${peopleShort(d.maxAlloc)}${slowed ? ` (fewer while ${g.name || 'the team'} is busy elsewhere)` : ''}` : ''
+    const used = segs.reduce((sum, x) => sum + x.fte * workingDays(x), 0)
+    const work = d
+      ? ` · ${formatNumber(d.effort)} person-days`
+        + (used > d.effort + 1e-9 ? ` at ${parallelOf(t)}% parallel, uses ${formatNumber(used)} of the team's time` : '')
+      : ''
     lines.push({ label: g.name || 'Team', text: describe(segs) + work, strong: focusGroup === g.id })
   }
   const r = ready.value.get(t.taskId)
   if (r) {
     lines.push({ label: 'Can start', text: readyText(r) })
     if (r.waited) {
-      lines.push({ label: 'Waits', text: `${waitText(r)}${r.busyWith.length ? ` with ${names(r.busyWith)}` : ''}`, warn: true })
+      lines.push({ label: 'Waits', text: waitText(r), warn: true })
+      if (r.busyWith.length) lines.push({ label: 'Busy with', text: names(r.busyWith) })
     }
   }
   const deps = task?.dependsOn ?? []
@@ -456,27 +453,12 @@ function waitTip(e: MouseEvent, t: TaskResult, r: Readiness): Tip {
   const lines: TipLine[] = [
     { label: 'Can start', text: readyText(r) },
     { label: 'Starts', text: `${formatDate(t.start)}, ${plural(r.waited, 'working day')} later`, strong: true },
-    { label: 'Why', text: `${names(r.busyTeams)} ${r.busyTeams.length === 1 ? 'was' : 'were'} fully booked`, warn: true },
+    { label: 'Why', text: crewText(r), warn: true },
   ]
   if (r.busyWith.length) lines.push({ label: 'Busy with', text: names(r.busyWith, 5) })
   return {
-    x: e.clientX, y: e.clientY, title: `${t.name}: waiting`, color: projectColor(t.projectId), lines,
-    foot: 'Tasks higher in the list, or in a higher-priority project, get people first.',
-  }
-}
-
-function gapTip(e: MouseEvent, t: TaskResult, group: Group, gap: Gap): Tip {
-  const days = gap.toDay - gap.fromDay + 1
-  const others = busyWith(props.result, [group.id], gap.fromDay, gap.toDay, t.taskId)
-  const started = t.startDay !== null && gap.fromDay > t.startDay
-  const lines: TipLine[] = [
-    { label: 'When', text: `${formatDate(dateOfDay(gap.fromDay))} – ${formatDate(dateOfDay(gap.toDay))} · ${plural(days, 'working day')}`, strong: true },
-    { label: 'Why', text: `${group.name || 'The team'} was fully booked`, warn: true },
-  ]
-  if (others.length) lines.push({ label: 'Busy with', text: names(others, 5) })
-  return {
-    x: e.clientX, y: e.clientY, title: `${t.name}: ${group.name || 'team'} ${started ? 'paused' : 'not started yet'}`,
-    color: projectColor(t.projectId), lines, foot: 'Tasks higher in the list, or in a higher-priority project, get people first.',
+    x: e.clientX, y: e.clientY, title: `${t.name}: waiting for its crew`, color: projectColor(t.projectId), lines,
+    foot: 'A task starts when its whole crew is free. Tasks higher in the list, or in a higher-priority project, get people first.',
   }
 }
 
@@ -512,13 +494,10 @@ function teamTip(e: MouseEvent, load: GroupLoad, focusTask?: string): Tip | null
   return { x: e.clientX, y: e.clientY, title: load.name, subtitle: `Team of ${people(load.capacity)}`, lines }
 }
 
-/** Over a task bar: the tooltip for the pause under the pointer, or for the task with the lane's team highlighted. */
+/** Over a task bar: the task's tooltip, with the team of the lane under the pointer highlighted. */
 function onTaskMove(e: MouseEvent, row: Extract<Row, { kind: 'task' }>) {
-  const target = e.target as HTMLElement
-  const groupId = target.closest<HTMLElement>('[data-group]')?.dataset.group
-  const lane = row.lanes.find(l => l.group.id === groupId)
-  const gap = target.dataset.gap !== undefined ? lane?.gaps[Number(target.dataset.gap)] : undefined
-  tip.value = lane && gap ? gapTip(e, row.task, lane.group, gap) : taskTip(e, row.task, groupId)
+  const groupId = (e.target as HTMLElement).closest<HTMLElement>('[data-group]')?.dataset.group
+  tip.value = taskTip(e, row.task, groupId)
 }
 
 function onTeamMove(e: MouseEvent, load: GroupLoad) {
@@ -1083,8 +1062,6 @@ const overviewMarks = computed(() => [
                          :style="{ left: `${x(s.from) - x(row.task.start)}px`, width: `${segEnd(s) - x(s.from)}px`, background: row.color }">
                       {{ segLabel(s) }}
                     </div>
-                    <div v-for="(g, gi) in l.gaps" :key="`g${gi}`" class="tl-gap" :data-gap="gi"
-                         :style="{ left: `${x(dateOfDay(g.fromDay)) - x(row.task.start)}px`, width: `${x(dateOfDay(g.toDay + 1)) - x(dateOfDay(g.fromDay))}px`, '--c': row.color }" />
                   </div>
                 </div>
                 <span v-if="row.task.deadline" class="tl-deadline small" :class="{ late: row.task.lateDays }"
@@ -1181,7 +1158,7 @@ const overviewMarks = computed(() => [
 
     <div v-if="!compact" class="tl-legend">
       <span><i class="lg-bar" /> people working (the number is how many)</span>
-      <span v-if="view === 'project'"><i class="lg-wait" /> waiting or paused: the team is busy elsewhere</span>
+      <span v-if="view === 'project'"><i class="lg-wait" /> ready, waiting for its whole crew to be free</span>
       <span><i class="lg-diamond" /> deadline</span>
       <span v-if="view === 'project'"><i class="lg-late" /> past the project deadline</span>
       <span v-if="view === 'team'"><i class="lg-cap" /> team size</span>
@@ -1437,15 +1414,6 @@ const overviewMarks = computed(() => [
   cursor: help;
 }
 .tl-lane { position: absolute; left: 0; right: 0; height: 21px; }
-.tl-gap {
-  position: absolute;
-  top: 3px;
-  height: 15px;
-  border-top: 1.5px dashed color-mix(in srgb, var(--c) 70%, transparent);
-  border-bottom: 1.5px dashed color-mix(in srgb, var(--c) 70%, transparent);
-  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 22%, transparent) 0 4px, transparent 4px 8px);
-  cursor: help;
-}
 .tl-seg {
   position: absolute;
   top: 0;

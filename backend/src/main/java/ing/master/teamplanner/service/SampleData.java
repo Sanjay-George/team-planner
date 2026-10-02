@@ -33,8 +33,8 @@ final class SampleData {
                 d(po, "8", "1"), d(dev, "3", "0.5"));
         UUID design = b.task(portal, "UX & API design", List.of(discovery),
                 d(dev, "10", "1"), d(po, "4", "0.5"));
-        UUID frontend = b.task(portal, "Frontend build", List.of(design),
-                d(dev, "30", "2"), d(po, "3", "0.25"));
+        UUID frontend = b.task(portal, "Frontend build", null, 90, List.of(design),
+                d(dev, "30", "2"), d(po, "3", "0.5"));
         UUID backend = b.task(portal, "Backend endpoints", List.of(design),
                 d(dev, "20", "1"));
         UUID uat = b.task(portal, "QA & acceptance", List.of(frontend, backend),
@@ -47,7 +47,7 @@ final class SampleData {
         UUID provider = b.task(billing, "Payment provider integration", List.of(req),
                 d(dev, "25", "1"));
         UUID invoices = b.task(billing, "Invoice templates", List.of(req),
-                d(dev, "8", "0.5"), d(po, "2", "0.25"));
+                d(dev, "8", "0.5"), d(po, "2", "0.5"));
         b.task(billing, "Billing tests", List.of(provider, invoices),
                 d(qa, "8", "1"), d(dev, "3", "0.5"));
 
@@ -63,11 +63,12 @@ final class SampleData {
         b.task(tooling, "Docs refresh", List.of(),
                 d(dev, "4", "0.5"), d(po, "2", "0.5"));
 
-        return new ScenarioDoc(null, "Sample: Q4 roadmap", start, null, 0, null, b.groups, b.projects, b.tasks);
+        return new ScenarioDoc(null, "Sample: Q4 roadmap", start, ScenarioService.DEFAULT_PARALLEL_PCT, null, 0, null,
+                b.groups, b.projects, b.tasks);
     }
 
-    private static DemandDto d(UUID group, String effort, String maxAlloc) {
-        return new DemandDto(group, new BigDecimal(effort), new BigDecimal(maxAlloc));
+    private static DemandDto d(UUID group, String effort, String people) {
+        return new DemandDto(group, new BigDecimal(effort), new BigDecimal(people));
     }
 
     private static final class Builder {
@@ -92,8 +93,13 @@ final class SampleData {
         }
 
         UUID task(UUID project, String name, LocalDate deadline, List<UUID> dependsOn, DemandDto... demands) {
+            return task(project, name, deadline, null, dependsOn, demands);
+        }
+
+        UUID task(UUID project, String name, LocalDate deadline, Integer parallelPct, List<UUID> dependsOn,
+                  DemandDto... demands) {
             UUID id = UUID.randomUUID();
-            tasks.add(new TaskDto(id, id, project, name, List.of(demands), dependsOn, deadline));
+            tasks.add(new TaskDto(id, id, project, name, List.of(demands), dependsOn, deadline, parallelPct));
             return id;
         }
     }
