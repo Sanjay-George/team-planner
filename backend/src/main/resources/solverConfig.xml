@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<solver xmlns="https://timefold.ai/xsd/solver">
+  <environmentMode>NO_ASSERT</environmentMode>
+  <randomSeed>42</randomSeed>
+
+  <solutionClass>ing.master.teamplanner.solver.PlanSolution</solutionClass>
+  <entityClass>ing.master.teamplanner.solver.TaskSequence</entityClass>
+
+  <scoreDirectorFactory>
+    <easyScoreCalculatorClass>ing.master.teamplanner.solver.PlanScoreCalculator</easyScoreCalculatorClass>
+  </scoreDirectorFactory>
+
+  <termination>
+    <spentLimit>PT10S</spentLimit>
+    <unimprovedSpentLimit>PT3S</unimprovedSpentLimit>
+  </termination>
+
+  <constructionHeuristic/>
+  <localSearch>
+    <localSearchType>LATE_ACCEPTANCE</localSearchType>
+  </localSearch>
+</solver>

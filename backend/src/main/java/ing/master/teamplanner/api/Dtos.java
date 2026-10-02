@@ -1,0 +1,91 @@
+package ing.master.teamplanner.api;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** JSON shapes shared by the REST API, run snapshots and run results. */
+public final class Dtos {
+
+    private Dtos() {
+    }
+
+    public record ScenarioDoc(UUID id, String name, LocalDate startDate, UUID parentId, int version,
+                              Instant updatedAt, List<GroupDto> groups, List<ProjectDto> projects,
+                              List<TaskDto> tasks) {
+    }
+
+    public record GroupDto(UUID id, UUID key, String name, BigDecimal capacity) {
+    }
+
+    public record ProjectDto(UUID id, UUID key, String name, int priority, LocalDate deadline,
+                             LocalDate earliestStart, String color) {
+    }
+
+    public record TaskDto(UUID id, UUID key, UUID projectId, String name, List<DemandDto> demands,
+                          List<UUID> dependsOn) {
+    }
+
+    public record DemandDto(UUID groupId, BigDecimal effort, BigDecimal maxAlloc) {
+    }
+
+    public record ScenarioSummary(UUID id, String name, LocalDate startDate, UUID parentId, Instant updatedAt,
+                                  int projectCount, int taskCount) {
+    }
+
+    public record CreateScenario(String name, LocalDate startDate) {
+    }
+
+    public record CloneScenario(String name) {
+    }
+
+    /** {@code capacityDelta}: group id to FTE added (may be negative) for this run only. */
+    public record Overrides(Map<UUID, BigDecimal> capacityDelta) {
+    }
+
+    public record SolveRequest(Overrides overrides, UUID warmStartRunId) {
+    }
+
+    public record RunRef(UUID runId, String label) {
+    }
+
+    public record MarginalBatch(UUID batchId, UUID warmStartRunId, List<RunRef> runs) {
+    }
+
+    public record RunSummary(UUID id, UUID scenarioId, UUID batchId, String label, String status, String score,
+                             Overrides overrides, Instant startedAt, Instant finishedAt, boolean stale,
+                             LocalDate endDate) {
+    }
+
+    public record RunDetail(RunSummary run, PlanResult result, String error) {
+    }
+
+    public record PlanResult(String score, boolean feasible, LocalDate startDate, LocalDate endDate,
+                             int unfinishedTasks, List<TaskResult> tasks, List<ProjectResult> projects,
+                             List<GroupLoad> groups) {
+    }
+
+    public record TaskResult(UUID taskId, UUID taskKey, UUID projectId, String name, boolean finished,
+                             LocalDate start, LocalDate end, Integer startDay, Integer endDay,
+                             List<AllocSegment> allocations) {
+    }
+
+    public record AllocSegment(UUID groupId, LocalDate from, LocalDate to, int fromDay, int toDay, double fte) {
+    }
+
+    public record ProjectResult(UUID projectId, UUID projectKey, String name, int priority, LocalDate start,
+                                LocalDate finish, Integer finishDay, LocalDate deadline, Integer lateDays) {
+    }
+
+    public record GroupLoad(UUID groupId, UUID groupKey, String name, double capacity, List<LoadSegment> load) {
+    }
+
+    public record LoadSegment(LocalDate from, LocalDate to, int fromDay, int toDay, double fte) {
+    }
+
+    public record ErrorBody(String message, List<String> errors) {
+    }
+}

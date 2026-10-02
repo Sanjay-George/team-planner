@@ -1,0 +1,62 @@
+package ing.master.teamplanner.solver;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import ing.master.teamplanner.api.Dtos.DemandDto;
+import ing.master.teamplanner.api.Dtos.GroupDto;
+import ing.master.teamplanner.api.Dtos.ProjectDto;
+import ing.master.teamplanner.api.Dtos.ScenarioDoc;
+import ing.master.teamplanner.api.Dtos.TaskDto;
+
+/** Tiny builder for scenario documents in tests. */
+final class TestScenarios {
+
+    static final LocalDate MONDAY = LocalDate.of(2026, 10, 5);
+
+    final List<GroupDto> groups = new ArrayList<>();
+    final List<ProjectDto> projects = new ArrayList<>();
+    final List<TaskDto> tasks = new ArrayList<>();
+
+    UUID group(String name, String capacity) {
+        UUID id = UUID.randomUUID();
+        groups.add(new GroupDto(id, id, name, new BigDecimal(capacity)));
+        return id;
+    }
+
+    UUID project(String name, int priority) {
+        return project(name, priority, null, null);
+    }
+
+    UUID project(String name, int priority, LocalDate deadline, LocalDate earliestStart) {
+        UUID id = UUID.randomUUID();
+        projects.add(new ProjectDto(id, id, name, priority, deadline, earliestStart, null));
+        return id;
+    }
+
+    UUID task(UUID project, String name, List<UUID> deps, DemandDto... demands) {
+        UUID id = UUID.randomUUID();
+        tasks.add(new TaskDto(id, id, project, name, List.of(demands), deps));
+        return id;
+    }
+
+    static DemandDto d(UUID group, String effort, String maxAlloc) {
+        return new DemandDto(group, new BigDecimal(effort), new BigDecimal(maxAlloc));
+    }
+
+    ScenarioDoc doc() {
+        return new ScenarioDoc(UUID.randomUUID(), "test", MONDAY, null, 0, null, groups, projects, tasks);
+    }
+
+    int index(UUID taskId) {
+        for (int i = 0; i < tasks.size(); i++) {
+            if (tasks.get(i).id().equals(taskId)) {
+                return i;
+            }
+        }
+        throw new IllegalArgumentException();
+    }
+}
