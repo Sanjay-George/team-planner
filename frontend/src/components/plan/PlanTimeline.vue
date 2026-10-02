@@ -1360,6 +1360,7 @@ const overviewMarks = computed(() => [
   align-items: center;
   gap: 8px;
   padding: 0 12px;
+  font-size: 0.875rem;
   background: var(--p-content-background);
   border-right: 1px solid var(--p-content-border-color);
   cursor: default;
@@ -1367,14 +1368,14 @@ const overviewMarks = computed(() => [
 }
 .tl-label .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-label .name.bad { color: var(--p-red-500); }
-.tl-label .meta { color: var(--p-text-muted-color); font-size: 0.85rem; white-space: nowrap; }
+.tl-label .meta { color: var(--p-text-muted-color); font-size: 0.8rem; white-space: nowrap; }
 .tl-label .meta.late { color: var(--p-red-500); font-weight: 600; }
 .tl-label-group { cursor: pointer; font-weight: 600; background: var(--p-content-hover-background); }
 .tl-label-group .pi { font-size: 0.8rem; color: var(--p-text-muted-color); }
 .tl-label-team { align-items: flex-start; padding-top: 12px; }
 .tl-label-team .pi { margin-top: 4px; }
 .team-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.team-text .name { font-size: 1.05rem; }
+.team-text .name { font-size: 0.95rem; }
 .team-text .meta { font-weight: 400; }
 .y-axis { position: absolute; right: 8px; width: 24px; pointer-events: none; }
 .y-tick { position: absolute; right: 0; font-size: 0.75rem; font-weight: 500; color: var(--p-text-muted-color); }
@@ -1405,7 +1406,7 @@ const overviewMarks = computed(() => [
 :global(.app-dark) [data-tone='worse'] { --tone: var(--p-red-400); }
 .tl-task-span.marked, .tl-span.marked { outline: 2px solid var(--tone); outline-offset: 2px; }
 .tl-label-task .lanes { display: flex; flex-direction: column; padding-top: 6px; }
-.lane-name { height: 24px; line-height: 22px; font-size: 0.8rem; color: var(--p-text-muted-color); text-align: right; white-space: nowrap; }
+.lane-name { height: 24px; line-height: 22px; font-size: 0.75rem; color: var(--p-text-muted-color); text-align: right; white-space: nowrap; }
 .lane-name.none { opacity: 0.4; }
 /* A faint line per team across the whole row, so each team's bars can be followed back to its name. */
 .tl-band {
