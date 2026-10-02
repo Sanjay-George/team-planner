@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1.7
+
+FROM node:24-alpine AS frontend
+WORKDIR /src
+COPY frontend/package.json frontend/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY frontend/ ./
+RUN npm run build
+
+FROM maven:3.9-eclipse-temurin-21 AS backend
+WORKDIR /src
+COPY backend/pom.xml ./
+COPY backend/src ./src
+COPY --from=frontend /src/dist ./src/main/resources/META-INF/resources
+# The cache mount keeps ~/.m2 between builds, so only the first build downloads dependencies.
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package -DskipTests
+
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+COPY --from=backend /src/target/quarkus-app/ ./
+EXPOSE 8080
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "quarkus-run.jar"]
