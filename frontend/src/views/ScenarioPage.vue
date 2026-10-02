@@ -101,9 +101,16 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
     <header class="scenario-head">
       <div class="title-row">
         <input ref="nameInput" v-model="store.doc.name" class="title" :class="{ invalid: nameError }"
+               :style="{ width: `${Math.min(40, Math.max(12, store.doc.name.length + 2))}ch` }"
                :title="nameError" aria-label="Scenario name" placeholder="Scenario name" />
-        <SaveStatus />
+        <nav class="tabs">
+          <router-link v-for="t in tabs" :key="t.label" :to="`/scenarios/${id}${t.key ? `/${t.key}` : ''}`"
+                       class="tab" :class="{ active: (tab || undefined) === t.key }">
+            <i :class="t.icon" /> {{ t.label }}
+          </router-link>
+        </nav>
         <span class="spacer" />
+        <SaveStatus />
         <template v-if="tab !== 'whatif'">
           <Button v-tooltip.bottom="'Undo (Ctrl/⌘+Z)'" icon="pi pi-undo" text rounded aria-label="Undo"
                   :disabled="!store.canUndo" @click="store.undo()" />
@@ -111,7 +118,8 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
                   :disabled="!store.canRedo" @click="store.redo()" />
         </template>
       </div>
-      <div class="meta-row">
+      <!-- Scenario-wide inputs; the what-if has its own, and the plan doesn't need them. -->
+      <div v-if="!tab" class="meta-row">
         <label class="start">
           Plan starts
           <DatePicker v-model="startDate" date-format="d M yy" show-icon icon-display="input" size="small"
@@ -124,12 +132,6 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
         </label>
         <span v-if="store.doc.parentId" class="muted">Copy of another scenario</span>
       </div>
-      <nav class="tabs">
-        <router-link v-for="t in tabs" :key="t.label" :to="`/scenarios/${id}${t.key ? `/${t.key}` : ''}`"
-                     class="tab" :class="{ active: (tab || undefined) === t.key }">
-          <i :class="t.icon" /> {{ t.label }}
-        </router-link>
-      </nav>
     </header>
 
     <InputsTab v-if="!tab" />
@@ -140,11 +142,11 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
 </template>
 
 <style scoped>
-.scenario-head { margin-bottom: 20px; }
-.title-row { display: flex; align-items: center; gap: 16px; }
+.scenario-head { margin-bottom: 14px; }
+.title-row { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--p-content-border-color); }
 .title {
   font: inherit;
-  font-size: 1.6rem;
+  font-size: 1.3rem;
   font-weight: 650;
   color: var(--p-text-color);
   background: transparent;
@@ -152,24 +154,23 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
   border-radius: 6px;
   padding: 2px 6px;
   margin-left: -7px;
-  min-width: 12ch;
-  width: min(36ch, 50vw);
+  max-width: 40vw;
 }
 .title:hover { border-color: var(--p-content-border-color); }
 .title:focus { outline: none; border-color: var(--p-primary-color); background: var(--p-content-background); }
 .title.invalid { border-color: var(--p-red-500); }
 .spacer { flex: 1; }
-.meta-row { display: flex; align-items: center; gap: 16px; margin: 4px 0 16px; color: var(--p-text-muted-color); }
+.meta-row { display: flex; align-items: center; gap: 16px; margin-top: 12px; color: var(--p-text-muted-color); }
 .start { display: inline-flex; align-items: center; gap: 8px; }
 .start-picker { width: 11rem; }
 .start :deep(.parallel-input) { width: 4.5rem; }
 .muted { color: var(--p-text-muted-color); }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--p-content-border-color); }
+.tabs { display: flex; align-self: stretch; gap: 2px; margin-left: 8px; }
 .tab {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px;
+  padding: 12px 12px;
   margin-bottom: -1px;
   border-bottom: 2px solid transparent;
   color: var(--p-text-muted-color);

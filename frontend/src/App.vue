@@ -40,7 +40,7 @@ function undo(message: ToastMessageOptions) {
 
 <style scoped>
 .shell { display: flex; min-height: 100vh; }
-.shell-main { flex: 1; min-width: 0; padding: 24px 32px 48px; }
+.shell-main { flex: 1; min-width: 0; padding: 12px 24px 32px; }
 .undo-toast { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; }
 .undo-summary { font-weight: 600; }
 .undo-detail { font-size: 0.9rem; opacity: 0.85; }

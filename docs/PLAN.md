@@ -19,7 +19,7 @@ flowchart LR
 | Milestone | State | Notes |
 |---|---|---|
 | **M1: functional, ugly** | **Done** | Verified end to end in the dev profile; 16 backend tests pass |
-| **M2: UI/UX + simple planning** | **In progress** | Steps 1–2 done; feedback rounds 1–2 done (task deadlines, moving tasks, wording, timeline, larger text); step 5 done as **whole people by priority + parallel share** (fixed crews tried first, replaced the same day); steps 3–4 next. Local only |
+| **M2: UI/UX + simple planning** | **In progress** | Steps 1–2 done; feedback rounds 1–3 done (task deadlines, moving tasks, wording, timeline, larger text, team lanes, collapsible sidebar, compact header); step 5 done as **whole people by priority + parallel share** (fixed crews tried first, replaced the same day); steps 3–4 next. Local only |
 | M2.1: review fixes | After M2 | From the 2026-10-02 review: 6 to fix, 2 handled in M2, 3 moved to M2.2, 5 accepted as is |
 | **M2.2: what-if rework** | **Done** (ahead of M2.1, at the user's request) | A what-if is a separate copy of the inputs, planned on its own and compared side by side; the "+1 person per team" batch is gone; 20 backend tests pass |
 | M3: prod + sharing | Later | Prod image, quick start, shared server behind SSO, dated capacity changes |
@@ -440,6 +440,11 @@ flowchart TD
   - a legend.
 - **Plan tab** — the timeline moved above the tables.
 - **Cost at 150 tasks** (dev build, measured in the browser) — crosshair update ~6 ms, tooltip ~5 ms, zoom frame ~9 ms of rendering; no virtualization needed yet.
+
+**Feedback round 3 (user, 2026-10-02) — Done** — "the team is not really clear", "make the sidenav collapsible", "a lot of vertical space wasted".
+- **Team lanes** — see Step 5 (UI): a lane per team in every task row; the label column uses a smaller font (task names 14 px).
+- **Collapsible sidebar** — collapses to a 64 px rail (logo, expand, new scenario, scenario initials with the name as tooltip, sample, colour mode); remembered per browser (`team-planner.sidebar-collapsed`).
+- **Less chrome** — title and tabs share one row; "Plan starts" and "Parallel by default" only on the Inputs tab; "Plan again", "Everything done by" and "Deadlines" in one row instead of a button row plus stat cards; tighter page padding. The first task row on the Plan tab moved up from about 455 px to 315 px.
 
 **Step 3: rest of the Plan tab — Next**
 - **Run history** — sparkline of the overall finish date across runs.

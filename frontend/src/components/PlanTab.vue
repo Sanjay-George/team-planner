@@ -65,6 +65,19 @@ const finishedAgo = computed(() => {
               @click="plan.stop()" />
       <span v-if="solving" class="muted">Looking for a better plan — takes up to 10 seconds.</span>
       <span v-else-if="run?.run.status === 'DONE'" class="muted">Planned {{ finishedAgo }}.</span>
+      <span class="spacer" />
+      <template v-if="result">
+        <span class="kpi">Everything done by <strong>{{ result.endDate ? formatDate(result.endDate) : '—' }}</strong></span>
+        <span class="kpi">Deadlines
+          <strong :class="{ bad: lateCount }">
+            <template v-if="!deadlines.length">none set</template>
+            <template v-else-if="!lateCount">all {{ deadlines.length }} met</template>
+            <template v-else>{{ lateCount }} of {{ deadlines.length }} missed</template>
+          </strong>
+        </span>
+        <span v-if="result.unfinishedTasks" v-tooltip.bottom="'A team has no people, or there\'s more than 5 years of work.'"
+              class="kpi">Can't be planned <strong class="bad">{{ plural(result.unfinishedTasks, 'task') }}</strong></span>
+      </template>
     </div>
 
     <Message v-if="error" severity="error">{{ error }}</Message>
@@ -79,26 +92,6 @@ const finishedAgo = computed(() => {
     </div>
 
     <template v-if="result">
-      <div class="stats">
-        <div class="stat">
-          <span class="stat-label">Everything done by</span>
-          <span class="stat-value">{{ result.endDate ? formatDate(result.endDate) : '—' }}</span>
-        </div>
-        <div class="stat">
-          <span class="stat-label">Deadlines</span>
-          <span class="stat-value" :class="{ bad: lateCount }">
-            <template v-if="!deadlines.length">None set</template>
-            <template v-else-if="!lateCount">All {{ deadlines.length }} met</template>
-            <template v-else>{{ lateCount }} of {{ deadlines.length }} missed</template>
-          </span>
-        </div>
-        <div v-if="result.unfinishedTasks" class="stat">
-          <span class="stat-label">Can't be planned</span>
-          <span class="stat-value bad">{{ plural(result.unfinishedTasks, 'task') }}</span>
-          <span class="stat-note">A team has no people, or there's more than 5 years of work.</span>
-        </div>
-      </div>
-
       <PlanTimeline :result="result" :doc="store.doc!" />
 
       <div class="tables">
@@ -155,27 +148,24 @@ const finishedAgo = computed(() => {
 </template>
 
 <style scoped>
-.plan { display: flex; flex-direction: column; gap: 16px; }
+.plan { display: flex; flex-direction: column; gap: 12px; }
 .plan h3 { margin: 0 0 8px; font-size: 1.15rem; }
-.plan-bar { display: flex; align-items: center; gap: 12px; }
+.plan-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.spacer { flex: 1; }
+.kpi {
+  padding: 4px 12px;
+  border: 1px solid var(--p-content-border-color);
+  border-radius: 8px;
+  background: var(--p-content-background);
+  color: var(--p-text-muted-color);
+  white-space: nowrap;
+}
+.kpi strong { margin-left: 4px; font-size: 1.05rem; font-weight: 650; color: var(--p-text-color); }
+.kpi strong.bad { color: var(--p-red-500); }
 .muted { color: var(--p-text-muted-color); }
 .bad { color: var(--p-red-500); }
 .empty { padding: 48px; text-align: center; color: var(--p-text-muted-color); border: 1px dashed var(--p-content-border-color); border-radius: 12px; }
 .empty .pi { font-size: 1.6rem; }
-.stats { display: flex; gap: 16px; flex-wrap: wrap; }
-.stat {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 200px;
-  padding: 14px 18px;
-  border: 1px solid var(--p-content-border-color);
-  border-radius: 10px;
-  background: var(--p-content-background);
-}
-.stat-label { color: var(--p-text-muted-color); font-size: 0.9rem; }
-.stat-value { font-size: 1.5rem; font-weight: 650; }
-.stat-note { color: var(--p-text-muted-color); font-size: 0.85rem; max-width: 280px; }
 .tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; align-items: start; }
 .card { padding: 14px 16px; border: 1px solid var(--p-content-border-color); border-radius: 10px; background: var(--p-content-background); }
 .card .muted { margin: -4px 0 8px; font-size: 0.9rem; }
