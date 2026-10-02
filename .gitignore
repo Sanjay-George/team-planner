@@ -1,0 +1,12 @@
+.env
+.DS_Store
+.idea/
+.vscode/
+*.iml
+
+backend/target/
+backend/target-test/
+backend/src/main/resources/META-INF/resources/
+
+frontend/node_modules/
+frontend/dist/

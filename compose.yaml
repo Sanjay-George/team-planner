@@ -1,0 +1,93 @@
+name: team-planner
+
+# Usage:
+#   docker compose --profile prod up -d --build   -> http://localhost:58090
+#   docker compose --profile dev up                -> http://localhost:55173 (API on :58080)
+
+x-db-env: &db-env
+  QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://db:5432/${DB_NAME:-teamplanner}
+  QUARKUS_DATASOURCE_USERNAME: ${DB_USER:-planner}
+  QUARKUS_DATASOURCE_PASSWORD: ${DB_PASSWORD:-planner}
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-teamplanner}
+      POSTGRES_USER: ${DB_USER:-planner}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-planner}
+    ports:
+      - "127.0.0.1:${DB_PORT:-55432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/db-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  backend-dev:
+    profiles: [dev]
+    image: maven:3.9-eclipse-temurin-21
+    working_dir: /app
+    command: >
+      mvn -B quarkus:dev
+      -Dquarkus.http.host=0.0.0.0
+      -Ddebug=5005 -DdebugHost=0.0.0.0
+      -Dquarkus.test.continuous-testing=disabled
+    environment:
+      <<: *db-env
+      # Profile-specific env var; outranks the plain QUARKUS_DATASOURCE_JDBC_URL in the test profile
+      _TEST_QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://db:5432/teamplanner_test
+    ports:
+      - "${API_PORT:-58080}:8080"
+      - "127.0.0.1:${DEBUG_PORT:-55005}:5005"
+    volumes:
+      - ./backend:/app
+      - m2:/root/.m2
+    depends_on:
+      db:
+        condition: service_healthy
+    stdin_open: true
+    tty: true
+
+  frontend-dev:
+    profiles: [dev]
+    image: node:24-alpine
+    working_dir: /app
+    command: sh -c "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 5173"
+    environment:
+      API_PROXY_TARGET: http://backend-dev:8080
+      VITE_USE_POLLING: ${VITE_USE_POLLING:-false}
+    ports:
+      - "${UI_PORT:-55173}:5173"
+    volumes:
+      - ./frontend:/app
+      - ui-node-modules:/app/node_modules
+    depends_on:
+      - backend-dev
+
+  app:
+    profiles: [prod]
+    build: .
+    image: team-planner:latest
+    environment:
+      <<: *db-env
+    ports:
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-58090}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/q/health/ready >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  m2:
+  ui-node-modules:
