@@ -28,7 +28,11 @@ public class PlanScoreCalculator implements EasyScoreCalculator<PlanSolution, Be
         }
         long compact = 0;
         for (int t = 0; t < m.taskCount(); t++) {
-            compact += (r.finished()[t] ? r.end()[t] : m.horizon()) + 1;
+            int end = r.finished()[t] ? r.end()[t] : m.horizon();
+            if (m.taskHasDeadline()[t]) {
+                hard -= Math.max(0, end - m.taskDeadlineDay()[t]);
+            }
+            compact += end + 1;
         }
         soft[SimModel.PRIORITY_LEVELS] = -compact;
         return BendableScore.of(new long[] {hard}, soft);

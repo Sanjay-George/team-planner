@@ -38,8 +38,12 @@ final class TestScenarios {
     }
 
     UUID task(UUID project, String name, List<UUID> deps, DemandDto... demands) {
+        return task(project, name, null, deps, demands);
+    }
+
+    UUID task(UUID project, String name, LocalDate deadline, List<UUID> deps, DemandDto... demands) {
         UUID id = UUID.randomUUID();
-        tasks.add(new TaskDto(id, id, project, name, List.of(demands), deps));
+        tasks.add(new TaskDto(id, id, project, name, List.of(demands), deps, deadline));
         return id;
     }
 

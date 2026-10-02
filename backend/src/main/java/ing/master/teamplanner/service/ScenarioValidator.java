@@ -84,13 +84,13 @@ public final class ScenarioValidator {
                     errors.add(gl + ": listed twice.");
                 }
                 if (d.effort() == null || d.effort().signum() < 0 || !twoDecimals(d.effort())) {
-                    errors.add(gl + ": effort must be 0 or more people-days, with at most 2 decimals.");
+                    errors.add(gl + ": person-days must be 0 or more, with at most 2 decimals.");
                 }
                 if (d.maxAlloc() == null || d.maxAlloc().signum() <= 0 || !twoDecimals(d.maxAlloc())) {
-                    errors.add(gl + ": max share must be more than 0, with at most 2 decimals.");
+                    errors.add(gl + ": max people must be more than 0, with at most 2 decimals.");
                 } else if (g.capacity() != null && d.maxAlloc().compareTo(g.capacity()) > 0) {
-                    errors.add(gl + ": max share (" + d.maxAlloc().stripTrailingZeros().toPlainString()
-                            + ") is larger than the team (" + g.capacity().stripTrailingZeros().toPlainString()
+                    errors.add(gl + ": max people (" + d.maxAlloc().stripTrailingZeros().toPlainString()
+                            + ") is more than the team size (" + g.capacity().stripTrailingZeros().toPlainString()
                             + ").");
                 }
             }

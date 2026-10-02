@@ -1,5 +1,6 @@
 package ing.master.teamplanner.domain;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
@@ -19,6 +20,7 @@ public class Task extends PanacheEntityBase {
     public UUID projectId;
     public UUID key;
     public String name;
+    public LocalDate deadline;
     @Column(name = "sort_index")
     public int sortIndex;
 }

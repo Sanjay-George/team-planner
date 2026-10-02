@@ -87,6 +87,21 @@ class PlanSolverTest {
     }
 
     @Test
+    void taskDeadlineOutranksPriority() {
+        var s = new TestScenarios();
+        UUID dev = s.group("dev", "1");
+        UUID p1 = s.project("important", 1);
+        s.task(p1, "a", List.of(), d(dev, "10", "1"));
+        UUID p3 = s.project("later", 3);
+        s.task(p3, "due friday", TestScenarios.MONDAY.plusDays(4), List.of(), d(dev, "5", "1"));
+
+        PlanSolution solved = solve(ProblemBuilder.build(s.doc(), null).solution());
+
+        assertEquals(0, solved.getScore().hardScore(0));
+        assertEquals(4, simulate(solved).end()[1]);
+    }
+
+    @Test
     void solvingIsDeterministic() {
         var s = new TestScenarios();
         UUID dev = s.group("dev", "2");

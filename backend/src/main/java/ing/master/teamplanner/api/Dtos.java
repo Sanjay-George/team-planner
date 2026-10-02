@@ -26,7 +26,7 @@ public final class Dtos {
     }
 
     public record TaskDto(UUID id, UUID key, UUID projectId, String name, List<DemandDto> demands,
-                          List<UUID> dependsOn) {
+                          List<UUID> dependsOn, LocalDate deadline) {
     }
 
     public record DemandDto(UUID groupId, BigDecimal effort, BigDecimal maxAlloc) {
@@ -70,7 +70,7 @@ public final class Dtos {
 
     public record TaskResult(UUID taskId, UUID taskKey, UUID projectId, String name, boolean finished,
                              LocalDate start, LocalDate end, Integer startDay, Integer endDay,
-                             List<AllocSegment> allocations) {
+                             List<AllocSegment> allocations, LocalDate deadline, Integer lateDays) {
     }
 
     public record AllocSegment(UUID groupId, LocalDate from, LocalDate to, int fromDay, int toDay, double fte) {

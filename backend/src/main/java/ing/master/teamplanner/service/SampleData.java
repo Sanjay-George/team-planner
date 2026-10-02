@@ -29,7 +29,7 @@ final class SampleData {
         UUID reporting = b.project("Reporting dashboards", 2, null, start.plusMonths(1), "#d97706");
         UUID tooling = b.project("Internal tooling cleanup", 3, null, null, "#7c3aed");
 
-        UUID discovery = b.task(portal, "Discovery & specs", List.of(),
+        UUID discovery = b.task(portal, "Discovery & specs", start.plusDays(28), List.of(),
                 d(po, "8", "1"), d(dev, "3", "0.5"));
         UUID design = b.task(portal, "UX & API design", List.of(discovery),
                 d(dev, "10", "1"), d(po, "4", "0.5"));
@@ -88,8 +88,12 @@ final class SampleData {
         }
 
         UUID task(UUID project, String name, List<UUID> dependsOn, DemandDto... demands) {
+            return task(project, name, null, dependsOn, demands);
+        }
+
+        UUID task(UUID project, String name, LocalDate deadline, List<UUID> dependsOn, DemandDto... demands) {
             UUID id = UUID.randomUUID();
-            tasks.add(new TaskDto(id, id, project, name, List.of(demands), dependsOn));
+            tasks.add(new TaskDto(id, id, project, name, List.of(demands), dependsOn, deadline));
             return id;
         }
     }

@@ -122,6 +122,19 @@ class ScheduleSimulatorTest {
     }
 
     @Test
+    void lateTaskDeadlineIsAHardPenalty() {
+        var s = new TestScenarios();
+        UUID dev = s.group("dev", "1");
+        UUID p = s.project("p", 1);
+        s.task(p, "t", TestScenarios.MONDAY.plusDays(4), List.of(), d(dev, "10", "1"));
+
+        SimModel m = ProblemBuilder.build(s.doc(), null).model();
+        var r = ScheduleSimulator.simulate(m, new int[] {0}, false);
+        // Ends on working day 9, due on day 4 (Friday): 5 working days late.
+        assertEquals(-5, PlanScoreCalculator.score(m, r).hardScore(0));
+    }
+
+    @Test
     void calendarMapsDeadlinesToLastWorkingDay() {
         var cal = new WorkCalendar(LocalDate.of(2026, 10, 7)); // Wednesday
         assertEquals(LocalDate.of(2026, 10, 7), cal.dateOf(0));

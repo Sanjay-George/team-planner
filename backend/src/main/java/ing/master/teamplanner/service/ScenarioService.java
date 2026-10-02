@@ -82,7 +82,7 @@ public class ScenarioService {
                         p.earliestStart, p.color)).toList(),
                 tasks.stream().map(t -> new TaskDto(t.id, t.key, t.projectId, t.name,
                         demandsByTask.getOrDefault(t.id, List.of()),
-                        depsByTask.getOrDefault(t.id, List.of()))).toList());
+                        depsByTask.getOrDefault(t.id, List.of()), t.deadline)).toList());
     }
 
     @Transactional
@@ -139,7 +139,7 @@ public class ScenarioService {
                         t.name(),
                         t.demands().stream().map(d -> new DemandDto(remap.get(d.groupId()), d.effort(),
                                 d.maxAlloc())).toList(),
-                        t.dependsOn().stream().map(remap::get).toList())).toList());
+                        t.dependsOn().stream().map(remap::get).toList(), t.deadline())).toList());
         return get(insert(copy, id));
     }
 
@@ -210,6 +210,7 @@ public class ScenarioService {
             e.projectId = t.projectId();
             e.key = t.key();
             e.name = t.name().trim();
+            e.deadline = t.deadline();
             e.sortIndex = i++;
             e.persist();
         }
@@ -249,7 +250,7 @@ public class ScenarioService {
         for (TaskDto t : list(d.tasks())) {
             UUID id = t.id() != null ? t.id() : UUID.randomUUID();
             tasks.add(new TaskDto(id, t.key() != null ? t.key() : id, t.projectId(), t.name(), list(t.demands()),
-                    list(t.dependsOn()).stream().distinct().toList()));
+                    list(t.dependsOn()).stream().distinct().toList(), t.deadline()));
         }
         return new ScenarioDoc(d.id(), d.name(), d.startDate(), d.parentId(), d.version(), d.updatedAt(), groups,
                 projects, tasks);

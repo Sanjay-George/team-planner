@@ -14,6 +14,8 @@ public record SimModel(
         int[][] successors,
         int[] earliestStartDay,
         int[] taskProject,
+        int[] taskDeadlineDay,
+        boolean[] taskHasDeadline,
         int[] projectPriority,
         int[] projectDeadlineDay,
         boolean[] projectHasDeadline,

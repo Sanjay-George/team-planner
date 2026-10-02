@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.http.ContentType;
@@ -56,6 +57,9 @@ class ScenarioApiTest {
             assertEquals(src.getList(kind + ".key"), copy.getList(kind + ".key"));
             assertNotEquals(src.getList(kind + ".id"), copy.getList(kind + ".id"));
         }
+        // Task deadlines survive the round trip through the database and the copy.
+        assertTrue(src.getList("tasks.deadline").stream().anyMatch(Objects::nonNull));
+        assertEquals(src.getList("tasks.deadline"), copy.getList("tasks.deadline"));
     }
 
     @Test

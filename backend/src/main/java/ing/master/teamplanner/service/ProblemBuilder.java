@@ -72,6 +72,8 @@ public final class ProblemBuilder {
         List<List<Integer>> succ = new ArrayList<>();
         int[] earliest = new int[n];
         int[] taskProject = new int[n];
+        int[] taskDeadlineDay = new int[n];
+        boolean[] taskHasDeadline = new boolean[n];
         for (int t = 0; t < n; t++) {
             succ.add(new ArrayList<>());
         }
@@ -81,6 +83,10 @@ public final class ProblemBuilder {
             taskProject[t] = pr;
             LocalDate es = projects.get(pr).earliestStart();
             earliest[t] = es == null ? 0 : cal.indexOnOrAfter(es);
+            if (task.deadline() != null) {
+                taskHasDeadline[t] = true;
+                taskDeadlineDay[t] = cal.indexOnOrBefore(task.deadline());
+            }
             for (DemandDto d : nullSafe(task.demands())) {
                 int k = groupIdx.get(d.groupId());
                 effort[t][k] = centi(d.effort());
@@ -100,7 +106,7 @@ public final class ProblemBuilder {
         }
 
         SimModel model = new SimModel(n, g, capacity, effort, maxAlloc, preds, succs, earliest, taskProject,
-                projectPriority, deadlineDay, hasDeadline, SimModel.DEFAULT_HORIZON);
+                taskDeadlineDay, taskHasDeadline, projectPriority, deadlineDay, hasDeadline, SimModel.DEFAULT_HORIZON);
 
         List<PlanTask> planTasks = new ArrayList<>(n);
         for (int t = 0; t < n; t++) {

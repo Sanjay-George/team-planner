@@ -61,8 +61,12 @@ public final class ResultBuilder {
             if (endDay != null) {
                 lastDay = Math.max(lastDay, endDay);
             }
+            Integer taskLate = null;
+            if (task.deadline() != null && endDay != null) {
+                taskLate = Math.max(0, endDay - m.taskDeadlineDay()[t]);
+            }
             taskResults.add(new TaskResult(task.id(), task.key(), task.projectId(), task.name(), finished,
-                    date(cal, startDay), date(cal, endDay), startDay, endDay, allocs.get(t)));
+                    date(cal, startDay), date(cal, endDay), startDay, endDay, allocs.get(t), task.deadline(), taskLate));
         }
 
         List<ProjectResult> projectResults = new ArrayList<>();
