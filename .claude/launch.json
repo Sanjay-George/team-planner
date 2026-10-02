@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "ui-dev", "url": "http://localhost:55173", "port": 55173 },
+    { "name": "app-prod", "url": "http://localhost:58090", "port": 58090 }
+  ]
+}

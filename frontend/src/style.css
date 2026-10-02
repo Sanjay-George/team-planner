@@ -1,0 +1,14 @@
+/* Milestone 1: deliberately plain. */
+body { font-family: system-ui, sans-serif; margin: 0; color: #111; background: #fff; }
+header { padding: 8px 16px; border-bottom: 1px solid #ccc; }
+header a { color: inherit; text-decoration: none; }
+main { padding: 16px; }
+table { border-collapse: collapse; margin: 8px 0 16px; }
+th, td { border: 1px solid #ccc; padding: 3px 6px; text-align: left; vertical-align: top; }
+input[type=number] { width: 5em; }
+.errors { color: #b00; }
+.muted { color: #666; }
+.tabs a { margin-right: 12px; }
+.tabs a.router-link-exact-active { font-weight: bold; }
+.good { color: #070; }
+.bad { color: #b00; }

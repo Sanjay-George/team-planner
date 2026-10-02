@@ -1,0 +1,118 @@
+// Mirrors backend Dtos.java
+
+export interface Group { id: string; key: string; name: string; capacity: number }
+export interface Project {
+  id: string; key: string; name: string; priority: number
+  deadline: string | null; earliestStart: string | null; color: string | null
+}
+export interface Demand { groupId: string; effort: number; maxAlloc: number }
+export interface Task {
+  id: string; key: string; projectId: string; name: string
+  demands: Demand[]; dependsOn: string[]
+}
+export interface ScenarioDoc {
+  id: string; name: string; startDate: string; parentId: string | null
+  version: number; updatedAt: string
+  groups: Group[]; projects: Project[]; tasks: Task[]
+}
+export interface ScenarioSummary {
+  id: string; name: string; startDate: string; parentId: string | null
+  updatedAt: string; projectCount: number; taskCount: number
+}
+export interface Overrides { capacityDelta: Record<string, number> }
+export interface RunSummary {
+  id: string; scenarioId: string; batchId: string | null; label: string | null
+  status: 'SOLVING' | 'DONE' | 'FAILED'; score: string | null; overrides: Overrides | null
+  startedAt: string; finishedAt: string | null; stale: boolean; endDate: string | null
+}
+export interface AllocSegment { groupId: string; from: string; to: string; fromDay: number; toDay: number; fte: number }
+export interface TaskResult {
+  taskId: string; taskKey: string; projectId: string; name: string; finished: boolean
+  start: string | null; end: string | null; startDay: number | null; endDay: number | null
+  allocations: AllocSegment[]
+}
+export interface ProjectResult {
+  projectId: string; projectKey: string; name: string; priority: number
+  start: string | null; finish: string | null; finishDay: number | null
+  deadline: string | null; lateDays: number | null
+}
+export interface LoadSegment { from: string; to: string; fromDay: number; toDay: number; fte: number }
+export interface GroupLoad { groupId: string; groupKey: string; name: string; capacity: number; load: LoadSegment[] }
+export interface PlanResult {
+  score: string; feasible: boolean; startDate: string; endDate: string | null; unfinishedTasks: number
+  tasks: TaskResult[]; projects: ProjectResult[]; groups: GroupLoad[]
+}
+export interface RunDetail { run: RunSummary; result: PlanResult | null; error: string | null }
+export interface MarginalBatch { batchId: string; warmStartRunId: string | null; runs: { runId: string; label: string }[] }
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string, public errors: string[] = []) {
+    super(message)
+  }
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!res.ok) {
+    let message = `${res.status} ${res.statusText}`
+    let errors: string[] = []
+    try {
+      const data = await res.json()
+      message = data.message ?? data.details ?? message
+      errors = data.errors ?? []
+    } catch { /* not JSON */ }
+    throw new ApiError(res.status, message, errors)
+  }
+  if (res.status === 204) return undefined as T
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
+}
+
+export const api = {
+  listScenarios: () => call<ScenarioSummary[]>('GET', '/scenarios'),
+  createScenario: (name: string, startDate: string) => call<ScenarioDoc>('POST', '/scenarios', { name, startDate }),
+  createSample: () => call<ScenarioDoc>('POST', '/scenarios/sample'),
+  getScenario: (id: string) => call<ScenarioDoc>('GET', `/scenarios/${id}`),
+  saveScenario: (doc: ScenarioDoc) => call<ScenarioDoc>('PUT', `/scenarios/${doc.id}`, doc),
+  deleteScenario: (id: string) => call<void>('DELETE', `/scenarios/${id}`),
+  cloneScenario: (id: string, name: string) => call<ScenarioDoc>('POST', `/scenarios/${id}/clone`, { name }),
+  solve: (id: string, overrides?: Overrides, warmStartRunId?: string) =>
+    call<{ runId: string }>('POST', `/scenarios/${id}/solve`, { overrides, warmStartRunId }),
+  marginal: (id: string) => call<MarginalBatch>('POST', `/scenarios/${id}/marginal`),
+  listRuns: (id: string, batchId?: string) =>
+    call<RunSummary[]>('GET', `/scenarios/${id}/runs${batchId ? `?batchId=${batchId}` : ''}`),
+  getRun: (runId: string) => call<RunDetail>('GET', `/runs/${runId}`),
+  stopRun: (runId: string) => call<void>('DELETE', `/runs/${runId}`),
+}
+
+/** Works in insecure contexts too (crypto.randomUUID needs https or localhost). */
+export function uuid(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16))
+  b[6] = (b[6] & 0x0f) | 0x40
+  b[8] = (b[8] & 0x3f) | 0x80
+  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
+export function sleep(ms: number) {
+  return new Promise(r => setTimeout(r, ms))
+}
+
+/** Working days from a to b (positive when b is later), Mon–Fri. */
+export function workingDaysBetween(a: string, b: string): number {
+  const sign = b >= a ? 1 : -1
+  let [from, to] = sign > 0 ? [a, b] : [b, a]
+  const d = new Date(from + 'T00:00:00Z')
+  const end = new Date(to + 'T00:00:00Z')
+  let n = 0
+  while (d < end) {
+    d.setUTCDate(d.getUTCDate() + 1)
+    const w = d.getUTCDay()
+    if (w !== 0 && w !== 6) n++
+  }
+  return sign * n
+}
