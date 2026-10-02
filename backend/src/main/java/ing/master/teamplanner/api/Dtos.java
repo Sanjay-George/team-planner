@@ -31,7 +31,7 @@ public final class Dtos {
                           List<UUID> dependsOn, LocalDate deadline, Integer parallelPct) {
     }
 
-    /** {@code effort}: person-days for one person doing it alone; {@code people}: the crew, in steps of ½. */
+    /** {@code effort}: person-days for one person doing it alone; {@code people}: the most people at once, whole. */
     public record DemandDto(UUID groupId, BigDecimal effort, BigDecimal people) {
     }
 

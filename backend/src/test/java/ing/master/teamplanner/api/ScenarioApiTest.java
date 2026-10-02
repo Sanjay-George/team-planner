@@ -40,14 +40,14 @@ class ScenarioApiTest {
     }
 
     @Test
-    void crewsComeInWholeOrHalfPeople() {
+    void peopleAreWhole() {
         Map<String, Object> doc = sample().getMap("");
         Map<String, Object> task = ((List<Map<String, Object>>) doc.get("tasks")).get(0);
-        ((List<Map<String, Object>>) task.get("demands")).get(0).put("people", 0.3);
+        ((List<Map<String, Object>>) task.get("demands")).get(0).put("people", 1.5);
 
         given().contentType(ContentType.JSON).body(doc).put("/api/scenarios/" + doc.get("id"))
                 .then().statusCode(400)
-                .body("errors", hasItem(containsString("people must be ½, 1, 1½, 2 and so on")));
+                .body("errors", hasItem(containsString("max people must be 1 or more whole people")));
     }
 
     @Test

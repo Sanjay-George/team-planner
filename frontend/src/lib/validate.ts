@@ -1,5 +1,5 @@
 import type { ScenarioDoc, Task } from '../api'
-import { isHalfStep } from './crew'
+import { isWhole } from './crew'
 import { hasTwoDecimalsAtMost } from './format'
 
 /** Mirrors backend ScenarioValidator, but points at cells so the grid can mark them. */
@@ -39,7 +39,7 @@ export function validate(doc: ScenarioDoc): Issue[] {
     if (!g.name.trim()) add('groups', g.id, 'name', where, 'Give the team a name.')
     const c = g.capacity
     if (typeof c !== 'number' || Number.isNaN(c) || c < 0) add('groups', g.id, 'capacity', where, 'Team size must be 0 or more.')
-    else if (!isHalfStep(c)) add('groups', g.id, 'capacity', where, 'Use whole or half people: 2.5 = two people and one at 50%.')
+    else if (!isWhole(c)) add('groups', g.id, 'capacity', where, 'Use whole people.')
   }
 
   for (const p of doc.projects) {
@@ -63,12 +63,12 @@ export function validate(doc: ScenarioDoc): Issue[] {
       } else if (!hasTwoDecimalsAtMost(d.effort)) {
         add('tasks', t.id, daysCol(g.id), w, 'Use at most 2 decimals.')
       }
-      if (typeof d.people !== 'number' || Number.isNaN(d.people) || d.people <= 0) {
-        add('tasks', t.id, peopleCol(g.id), w, 'People must be more than 0.')
-      } else if (!isHalfStep(d.people)) {
-        add('tasks', t.id, peopleCol(g.id), w, 'Use whole or half people: ½ = one person at 50%, 1.5, 2, …')
+      if (typeof d.people !== 'number' || Number.isNaN(d.people) || d.people < 1) {
+        add('tasks', t.id, peopleCol(g.id), w, 'Max people must be 1 or more.')
+      } else if (!isWhole(d.people)) {
+        add('tasks', t.id, peopleCol(g.id), w, 'Use whole people.')
       } else if (typeof g.capacity === 'number' && d.people > g.capacity) {
-        add('tasks', t.id, peopleCol(g.id), w, `People can't be more than the team size (${g.capacity}).`)
+        add('tasks', t.id, peopleCol(g.id), w, `Max people can't be more than the team size (${g.capacity}).`)
       }
     }
   }

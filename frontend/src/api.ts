@@ -5,7 +5,7 @@ export interface Project {
   id: string; key: string; name: string; priority: number
   deadline: string | null; earliestStart: string | null; color: string | null
 }
-/** {@code effort}: person-days for one person alone; {@code people}: the crew, start to finish, in steps of ½. */
+/** {@code effort}: person-days for one person alone; {@code people}: the most people of the team on it at once, whole. */
 export interface Demand { groupId: string; effort: number; people: number }
 /** {@code parallelPct}: how much of the work can be split between people, in percent; null = the scenario default. */
 export interface Task {

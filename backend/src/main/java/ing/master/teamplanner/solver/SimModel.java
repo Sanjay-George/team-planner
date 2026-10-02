@@ -1,15 +1,17 @@
 package ing.master.teamplanner.solver;
 
 /**
- * Immutable, index-based scheduling input. Capacity and crews are in centi-FTE. {@code crew[t][k]} people of team
- * {@code k} work on task {@code t} for {@code duration[t][k]} working days (0 = the team isn't needed).
+ * Immutable, index-based scheduling input. Teams and crews are in whole people. Team {@code k} works on task {@code t}
+ * with at most {@code maxPeople[t][k]} people for {@code effort[t][k]} person-days (0 = the team isn't needed), and
+ * {@code parallelPct[t]} percent of that work splits between them.
  */
 public record SimModel(
         int taskCount,
         int groupCount,
-        long[] capacity,
-        long[][] crew,
-        int[][] duration,
+        int[] capacity,
+        int[][] maxPeople,
+        double[][] effort,
+        int[] parallelPct,
         int[][] predecessors,
         int[][] successors,
         int[] earliestStartDay,
@@ -26,5 +28,13 @@ public record SimModel(
 
     public int projectCount() {
         return projectPriority.length;
+    }
+
+    /**
+     * Person-days of a task's work that {@code people} get done in one working day (Amdahl's law): only the parallel
+     * share splits between them, so each extra person adds coordination. 1 person does 1; 2 people at 80% do 1.67.
+     */
+    public static double rate(int people, int parallelPct) {
+        return 100.0 * people / (parallelPct + people * (100.0 - parallelPct));
     }
 }

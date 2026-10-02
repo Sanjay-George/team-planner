@@ -1,25 +1,18 @@
 /**
- * Fixed crews and the parallel share; mirrors the backend's ProblemBuilder.duration exactly (integer arithmetic).
- * Person-days are what one person alone would need. With more people, only the parallel share of the work is split
- * between them (Amdahl's law), so bigger crews finish sooner but use more of the team's time.
+ * People on a task and the parallel share; mirrors the backend's SimModel.rate. Person-days are what one person alone
+ * would need. With more people, only the parallel share of the work is split between them (Amdahl's law), so more
+ * people finish sooner but use more of the team's time.
  */
 
-/** Individuals in a crew: ½ is one person at 50%, 1½ is two people. */
-export const heads = (people: number) => Math.ceil(Math.round(people * 100) / 100)
-
-/** Working days a crew needs for its part, rounded up; 0 when there is no work. */
+/** Working days {@code people} need for {@code effort} person-days at a steady crew, rounded up; 0 without work. */
 export function crewDays(effort: number, people: number, parallelPct: number): number {
-  const e = Math.round(effort * 100), c = Math.round(people * 100)
+  const e = Math.round(effort * 100), c = Math.round(people)
   if (!(e > 0)) return 0
   if (!(c > 0)) return Infinity
-  const h = Math.ceil(c / 100)
-  const num = e * (parallelPct + h * (100 - parallelPct))
-  const den = c * 100
-  return Math.ceil(num / den)
+  return Math.ceil((e * (parallelPct + c * (100 - parallelPct))) / (c * 100 * 100))
 }
 
-/** Whole or half people: 0.5, 1, 1.5, … */
-export const isHalfStep = (v: number) => Math.abs(v * 2 - Math.round(v * 2)) < 1e-9
+export const isWhole = (v: number) => Number.isInteger(v)
 
 export const DEFAULT_PARALLEL_PCT = 80
 

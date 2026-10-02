@@ -111,7 +111,7 @@ class PlanSolverTest {
             UUID prev = null;
             for (int t = 0; t < 4; t++) {
                 prev = s.task(project, "t" + t, prev == null ? List.of() : List.of(prev),
-                        d(dev, String.valueOf(3 + (p * 7 + t * 3) % 9), "1"), d(po, "1", "0.5"));
+                        d(dev, String.valueOf(3 + (p * 7 + t * 3) % 9), "1"), d(po, "1", "1"));
             }
         }
         var doc = s.doc();

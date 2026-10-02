@@ -1,4 +1,4 @@
-import type { PlanResult, ScenarioDoc, TaskResult } from '../../api'
+import type { PlanResult, ScenarioDoc } from '../../api'
 
 export const DAY_MS = 86_400_000
 
@@ -60,11 +60,8 @@ export interface Readiness {
   because: { kind: 'start' } | { kind: 'notBefore' } | { kind: 'after'; names: string[] }
   /** Working days between being ready and starting. */
   waited: number
-  /**
-   * Teams that couldn't free the task's crew for its whole part any earlier, with the crew size. The planner starts a
-   * task on the first day all its crews fit, so a waiting task always has at least one.
-   */
-  busyTeams: { name: string; crew: number }[]
+  /** Teams the task needs, all fully booked while it waited (the simulator starts a task as soon as one has room). */
+  busyTeams: string[]
   /** Tasks using those teams while it waited, most overlap first. */
   busyWith: string[]
 }
@@ -85,40 +82,12 @@ export function readiness(result: PlanResult, doc: ScenarioDoc): Map<string, Rea
       ? { kind: 'after', names: preds.filter(p => p!.endDay! + 1 === afterDay).map(p => p!.name) }
       : notBefore > 0 ? { kind: 'notBefore' } : { kind: 'start' }
     const waited = Math.max(0, t.startDay - readyDay)
-    const blocking = waited > 0 ? blockingTeams(result, t, readyDay) : []
+    const needed = waited > 0 ? task.demands.filter(d => d.effort > 0 && d.people > 0).map(d => d.groupId) : []
     out.set(t.taskId, {
       readyDay, ready: cal.dateOf(readyDay), because, waited,
-      busyTeams: blocking.map(b => ({ name: doc.groups.find(g => g.id === b.groupId)?.name || 'Team', crew: b.crew })),
-      busyWith: busyWith(result, blocking.map(b => b.groupId), readyDay, t.startDay - 1, t.taskId),
+      busyTeams: needed.map(id => doc.groups.find(g => g.id === id)?.name || 'Team'),
+      busyWith: busyWith(result, needed, readyDay, t.startDay - 1, t.taskId),
     })
-  }
-  return out
-}
-
-/**
- * Teams of {@code t} for which no start between {@code readyDay} and the actual start fits its crew for its whole part,
- * given everyone else's work in the plan.
- */
-function blockingTeams(result: PlanResult, t: TaskResult, readyDay: number) {
-  const out: { groupId: string; crew: number }[] = []
-  const start = t.startDay!
-  for (const own of t.allocations) {
-    const team = result.groups.find(g => g.groupId === own.groupId)
-    if (!team) continue
-    const crew = own.fte, length = own.toDay - own.fromDay + 1
-    const last = start - 1 + length - 1
-    // Days on which others leave less than the crew free.
-    const short: boolean[] = []
-    for (let d = readyDay; d <= last; d++) {
-      const busy = team.load.find(s => s.fromDay <= d && d <= s.toDay)?.fte ?? 0
-      const mine = own.fromDay <= d && d <= own.toDay ? crew : 0
-      short[d - readyDay] = busy - mine + crew > team.capacity + 1e-9
-    }
-    let blocks = false
-    for (let s = readyDay; s < start && !blocks; s++) {
-      for (let d = s; d < s + length; d++) if (short[d - readyDay]) { blocks = true; break }
-    }
-    if (blocks) out.push({ groupId: own.groupId, crew })
   }
   return out
 }

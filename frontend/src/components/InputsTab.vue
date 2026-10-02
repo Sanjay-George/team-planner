@@ -117,7 +117,7 @@ const groupColumns: GridColumn[] = [
   { key: 'name', header: 'Team', type: 'text', width: 220 },
   {
     key: 'capacity', header: 'People', type: 'number', width: 110,
-    help: 'How many people the team has. Use decimals for part-time: 2.5 = two full-time people and one half-time.',
+    help: 'How many people the team has, in whole people.',
   },
 ]
 const groupRows = computed<GridRow[]>(() => [
@@ -217,35 +217,35 @@ function removeProjects(rows: GridRow[]) {
 // ---- Tasks ----
 
 const taskColumns = computed<GridColumn[]>(() => [
-  { key: 'name', header: 'Task', type: 'text', width: 280, sticky: true },
+  { key: 'name', header: 'Task', type: 'text', width: 260, sticky: true },
   ...doc.value.groups.flatMap(g => {
     const team = g.name || 'this team'
     return [
       {
-        key: daysCol(g.id), header: 'Person-days', type: 'number' as const, width: 130, group: g.name || 'Team',
+        key: daysCol(g.id), header: 'Person-days', type: 'number' as const, width: 115, group: g.name || 'Team',
         help: `Total work for ${team}, in person-days. 10 = one person for two weeks, or two people for one week. `
           + `Leave empty if ${team} isn't involved.`,
       },
       {
-        key: peopleCol(g.id), header: 'People', type: 'number' as const, width: 110, group: g.name || 'Team',
-        help: `How many people from ${team} work on this task, from start to finish. The task waits until they are `
-          + 'all free. Whole or half people: ½ = one person at 50% (for example a lead), 1.5 = one full-time and '
-          + 'one at 50%, 2 = two people.',
+        key: peopleCol(g.id), header: 'Max people', type: 'number' as const, width: 115, group: g.name || 'Team',
+        help: `The most people from ${team} that work on this task at once. People go to tasks by priority: a task `
+          + 'starts with whoever is free and gets more as others finish, up to this number.',
       },
     ]
   }),
   {
-    key: 'deps', header: 'Waits for', type: 'custom', width: 320,
-    help: 'Tasks that must be finished before this one can start.',
+    key: PARALLEL_COL, header: 'Parallel %', type: 'number', width: 110,
+    empty: String(doc.value.parallelPct ?? DEFAULT_PARALLEL_PCT),
+    help: 'How much of the work can be split between people. At 100%, two people take half the time; at 0%, a '
+      + `second person doesn't help at all. Empty = the scenario's default (${doc.value.parallelPct ?? DEFAULT_PARALLEL_PCT}%).`,
   },
   {
-    key: 'deadline', header: 'Deadline', type: 'date', width: 160,
+    key: 'deadline', header: 'Deadline', type: 'date', width: 150,
     help: 'Optional. The date this task must be finished by. Meeting deadlines counts more than priority.',
   },
   {
-    key: PARALLEL_COL, header: 'Parallel %', type: 'number', width: 130,
-    help: 'How much of the work can be split between people. At 100%, two people take half the time; at 0%, a '
-      + `second person doesn't help at all. Empty = the scenario's default (${doc.value.parallelPct ?? DEFAULT_PARALLEL_PCT}%).`,
+    key: 'deps', header: 'Waits for', type: 'custom', width: 320,
+    help: 'Tasks that must be finished before this one can start.',
   },
 ])
 
@@ -260,7 +260,7 @@ const taskRows = computed<GridRow[]>(() => doc.value.projects.flatMap(p => {
 }))
 
 const taskById = computed(() => new Map(doc.value.tasks.map(t => [t.id, t])))
-// Crew typed earlier for a team, kept while its days are cleared, so retyping days doesn't reset it.
+// Max people typed earlier for a team, kept while its days are cleared, so retyping days doesn't reset it.
 const rememberedPeople = new Map<string, number>()
 
 function parseCol(key: string): { kind: 'days' | 'people'; group: Group } | null {
@@ -317,7 +317,7 @@ function taskReadonly(row: GridRow, col: GridColumn) {
 
 const parallelOf = (t: Task) => t.parallelPct ?? doc.value.parallelPct ?? DEFAULT_PARALLEL_PCT
 
-/** Tooltips on the crew and parallel cells: how long the team's part takes, and how much team time it uses. */
+/** Tooltips on the people and parallel cells: how long the team's part takes with all its people on it. */
 function taskHint(row: GridRow, col: GridColumn) {
   const t = taskById.value.get(row.id)
   if (!t) return undefined
@@ -334,8 +334,9 @@ function taskHint(row: GridRow, col: GridColumn) {
   const used = days * d.people
   const people = `${formatNumber(d.people)} ${d.people === 1 ? 'person' : 'people'}`
   return `${formatNumber(d.effort)} person-days with ${people} at ${parallelOf(t)}% parallel: `
-    + `${team}'s part takes ${plural(days, 'working day')}`
-    + (used > d.effort + 1e-9 ? ` and uses ${formatNumber(used)} person-days of the team's time.` : '.')
+    + `${team}'s part takes at least ${plural(days, 'working day')}`
+    + (used > d.effort + 1e-9 ? ` and uses ${formatNumber(used)} person-days of the team's time` : '')
+    + '. Longer when fewer people are free.'
 }
 
 function depsText(row: GridRow) {
@@ -485,8 +486,8 @@ const tableIssues = computed(() => store.issues.filter(i => i.table !== 'scenari
       <header>
         <h3>Tasks</h3>
         <p>
-          For each team, <strong>person-days</strong> is the work for one person alone and <strong>people</strong> is the
-          crew that works on it from start to finish; the task waits until its whole crew is free. Only the
+          For each team, <strong>person-days</strong> is the work for one person alone and <strong>max people</strong> is
+          the most people on it at once. People go to tasks by priority and move on when a task is done. Only the
           <strong>parallel</strong> share of the work splits between people: 20 person-days with 2 people at 80% takes
           12 working days, not 10.
         </p>

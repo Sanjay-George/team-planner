@@ -15,6 +15,8 @@ export interface GridColumn {
   options?: GridOption[]
   help?: string
   sticky?: boolean
+  /** Shown muted in empty cells, such as the default an empty cell stands for. Not copied. */
+  empty?: string
 }
 
 /** 'section' rows are collapsible headings; a 'new' row is the "Add …" line at the end of a section. */

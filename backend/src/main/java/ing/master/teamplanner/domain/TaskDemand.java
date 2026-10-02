@@ -24,7 +24,7 @@ public class TaskDemand extends PanacheEntityBase {
     public UUID groupId;
     @Column(name = "effort_md")
     public BigDecimal effortMd;
-    /** The crew: how many people of the team work on the task, start to finish. */
+    /** The most people of the team that work on the task at once, in whole people. */
     @Column(name = "people_fte")
     public BigDecimal peopleFte;
 

@@ -219,7 +219,7 @@ function taskProps(key: string): Prop[] {
     dateRow('Done', a?.end, b?.end, a && b ? '—' : missing),
     { label: 'Takes', a: days(a), b: days(b) },
     { label: 'Parallel', a: a ? `${parallel(props.original, a)}%` : missing, b: b ? `${parallel(props.whatIf, b)}%` : missing },
-    { label: 'Waits for its crew', a: waited(readyA.value, a), b: waited(readyB.value, b) },
+    { label: 'Waits to start', a: waited(readyA.value, a), b: waited(readyB.value, b) },
     { label: 'Deadline', a: late(a), b: late(b) },
     { label: 'Teams', a: '', b: '', section: true },
   ]

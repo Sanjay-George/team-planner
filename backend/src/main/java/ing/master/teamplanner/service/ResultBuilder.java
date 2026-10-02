@@ -46,9 +46,9 @@ public final class ResultBuilder {
         }
         for (Segment s : r.segments()) {
             allocs.get(s.task()).add(new AllocSegment(groups.get(s.group()).id(), cal.dateOf(s.fromDay()),
-                    cal.dateOf(s.toDay()), s.fromDay(), s.toDay(), s.alloc() / 100.0));
-            loadDeltas.get(s.group()).merge(s.fromDay(), s.alloc(), Long::sum);
-            loadDeltas.get(s.group()).merge(s.toDay() + 1, -s.alloc(), Long::sum);
+                    cal.dateOf(s.toDay()), s.fromDay(), s.toDay(), s.people()));
+            loadDeltas.get(s.group()).merge(s.fromDay(), (long) s.people(), Long::sum);
+            loadDeltas.get(s.group()).merge(s.toDay() + 1, (long) -s.people(), Long::sum);
         }
 
         int lastDay = -1;
@@ -93,13 +93,13 @@ public final class ResultBuilder {
             for (var e : loadDeltas.get(k).entrySet()) {
                 if (from != null && level != 0) {
                     load.add(new LoadSegment(cal.dateOf(from), cal.dateOf(e.getKey() - 1), from, e.getKey() - 1,
-                            level / 100.0));
+                            level));
                 }
                 level += e.getValue();
                 from = e.getKey();
             }
             GroupDto gr = groups.get(k);
-            groupLoads.add(new GroupLoad(gr.id(), gr.key(), gr.name(), m.capacity()[k] / 100.0, load));
+            groupLoads.add(new GroupLoad(gr.id(), gr.key(), gr.name(), m.capacity()[k], load));
         }
 
         LocalDate endDate = lastDay >= 0 ? cal.dateOf(lastDay) : null;

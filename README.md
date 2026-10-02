@@ -2,9 +2,9 @@
 
 Plans team capacity across prioritized projects and shows realistic timelines, plus a what-if: change a copy of the
 inputs and compare its plan with the original side by side. Teams are pools (Dev: 2, PO: 3); each task needs
-person-days per team and a crew: how many people of that team work on it from start to finish ("people", in steps of
-½). A Timefold solver searches the task order; a scheduler places the tasks in that order, each when its whole crew is
-free.
+person-days per team and the most people of that team on it at once ("max people", whole people). A Timefold solver
+searches the task order; a scheduler gives each team's people to the ready tasks in that order, so nobody sits idle
+while work is ready.
 
 Plan, progress and decisions: [`docs/PLAN.md`](docs/PLAN.md).
 
@@ -51,11 +51,11 @@ All host ports are overridable in `.env` (see `.env.example`). Defaults are deli
 ## How planning works
 
 - **Order, not dates** — Timefold searches over the order in which tasks claim team capacity.
-- **Crews** — each team works on a task with a fixed crew (½ = one person at 50%, such as a lead). The teams of a
-  task start together, on the first working day (Mon–Fri) all their crews are free for their whole part; each team
-  leaves when its part is done. Tasks are placed in order, and a later task may only fill gaps, never delay an earlier one.
+- **People** — whole people only. Each working day (Mon–Fri), a team's people go to the ready tasks in order, each
+  task taking up to its max people. A task starts with whoever is free and gets more as others finish; a task earlier
+  in the order takes people from later ones when it becomes ready. Teams start their part of a task independently.
 - **Parallel share** — person-days are what one person alone would need; only the parallel share of the work is
-  split between people: `days = person-days × (p + heads × (1 − p)) / people`, rounded up. At the default 80%,
+  split between people: `days = person-days × (p + people × (1 − p)) / people`, rounded up. At the default 80%,
   20 person-days with 2 people take 12 working days. Set the default next to the start date, or per task.
 - **Score** — deadlines first (late working days, for project and task deadlines), then finish dates per priority tier (P1 before P2 …), then a
   compactness tiebreak. A P1 project is never delayed to help a P2 project.

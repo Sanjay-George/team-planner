@@ -42,9 +42,8 @@ public final class ScenarioValidator {
             if (blank(g.name())) {
                 errors.add("A team has no name.");
             }
-            if (g.capacity() == null || g.capacity().signum() < 0 || !halves(g.capacity())) {
-                errors.add(label + ": size must be 0 or more, in whole or half people"
-                        + " (2.5 = two people and one at 50%).");
+            if (g.capacity() == null || g.capacity().signum() < 0 || !whole(g.capacity())) {
+                errors.add(label + ": size must be 0 or more whole people.");
             }
         }
 
@@ -93,10 +92,10 @@ public final class ScenarioValidator {
                 if (d.effort() == null || d.effort().signum() < 0 || !twoDecimals(d.effort())) {
                     errors.add(gl + ": person-days must be 0 or more, with at most 2 decimals.");
                 }
-                if (d.people() == null || d.people().signum() <= 0 || !halves(d.people())) {
-                    errors.add(gl + ": people must be ½, 1, 1½, 2 and so on.");
+                if (d.people() == null || d.people().signum() <= 0 || !whole(d.people())) {
+                    errors.add(gl + ": max people must be 1 or more whole people.");
                 } else if (g.capacity() != null && d.people().compareTo(g.capacity()) > 0) {
-                    errors.add(gl + ": people (" + d.people().stripTrailingZeros().toPlainString()
+                    errors.add(gl + ": max people (" + d.people().stripTrailingZeros().toPlainString()
                             + ") is more than the team size (" + g.capacity().stripTrailingZeros().toPlainString()
                             + ").");
                 }
@@ -157,9 +156,8 @@ public final class ScenarioValidator {
         return null;
     }
 
-    /** Whole or half people: 0.5, 1, 1.5, … */
-    private static boolean halves(BigDecimal v) {
-        return v.multiply(BigDecimal.valueOf(2)).stripTrailingZeros().scale() <= 0;
+    private static boolean whole(BigDecimal v) {
+        return v.stripTrailingZeros().scale() <= 0;
     }
 
     private static boolean percent(int v) {

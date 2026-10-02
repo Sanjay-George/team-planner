@@ -49,9 +49,9 @@ public final class ProblemBuilder {
         Map<UUID, Integer> projectIdx = indexBy(projects.stream().map(ProjectDto::id).toList());
         Map<UUID, Integer> taskIdx = indexBy(tasks.stream().map(TaskDto::id).toList());
 
-        long[] capacity = new long[g];
+        int[] capacity = new int[g];
         for (int k = 0; k < g; k++) {
-            capacity[k] = centi(groups.get(k).capacity());
+            capacity[k] = people(groups.get(k).capacity());
         }
 
         int[] projectPriority = new int[p];
@@ -67,8 +67,9 @@ public final class ProblemBuilder {
         }
 
         int defaultParallel = doc.parallelPct() != null ? doc.parallelPct() : ScenarioService.DEFAULT_PARALLEL_PCT;
-        long[][] crew = new long[n][g];
-        int[][] duration = new int[n][g];
+        int[][] maxPeople = new int[n][g];
+        double[][] effort = new double[n][g];
+        int[] parallelPct = new int[n];
         int[][] preds = new int[n][];
         List<List<Integer>> succ = new ArrayList<>();
         int[] earliest = new int[n];
@@ -88,11 +89,11 @@ public final class ProblemBuilder {
                 taskHasDeadline[t] = true;
                 taskDeadlineDay[t] = cal.indexOnOrBefore(task.deadline());
             }
-            int parallel = task.parallelPct() != null ? task.parallelPct() : defaultParallel;
+            parallelPct[t] = task.parallelPct() != null ? task.parallelPct() : defaultParallel;
             for (DemandDto d : nullSafe(task.demands())) {
                 int k = groupIdx.get(d.groupId());
-                crew[t][k] = centi(d.people());
-                duration[t][k] = duration(centi(d.effort()), crew[t][k], parallel);
+                maxPeople[t][k] = people(d.people());
+                effort[t][k] = d.effort() == null ? 0 : d.effort().doubleValue();
             }
             List<UUID> deps = nullSafe(task.dependsOn());
             preds[t] = new int[deps.size()];
@@ -107,8 +108,9 @@ public final class ProblemBuilder {
             succs[t] = succ.get(t).stream().mapToInt(Integer::intValue).toArray();
         }
 
-        SimModel model = new SimModel(n, g, capacity, crew, duration, preds, succs, earliest, taskProject,
-                taskDeadlineDay, taskHasDeadline, projectPriority, deadlineDay, hasDeadline, SimModel.DEFAULT_HORIZON);
+        SimModel model = new SimModel(n, g, capacity, maxPeople, effort, parallelPct, preds, succs, earliest,
+                taskProject, taskDeadlineDay, taskHasDeadline, projectPriority, deadlineDay, hasDeadline,
+                SimModel.DEFAULT_HORIZON);
 
         List<PlanTask> planTasks = new ArrayList<>(n);
         for (int t = 0; t < n; t++) {
@@ -190,29 +192,9 @@ public final class ProblemBuilder {
         return result.stream().mapToInt(Integer::intValue).toArray();
     }
 
-    /**
-     * Working days a crew needs for its part (Amdahl's law): {@code effort × (p + heads × (1 − p)) / people}, rounded
-     * up. Effort is what one person alone would need; only the parallel share {@code p} is split between the heads
-     * (a crew of 1.5 is two heads, one at 50%). Effort and crew in centi-units, {@code parallelPct} in percent.
-     */
-    static int duration(long effort, long crew, int parallelPct) {
-        if (effort <= 0) {
-            return 0;
-        }
-        if (crew <= 0) {
-            return Integer.MAX_VALUE;
-        }
-        long heads = (crew + 99) / 100;
-        long num = effort * (parallelPct + heads * (100 - parallelPct));
-        long den = crew * 100;
-        return (int) Math.min(Integer.MAX_VALUE, (num + den - 1) / den);
-    }
-
-    public static long centi(BigDecimal value) {
-        if (value == null) {
-            return 0;
-        }
-        return value.movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact();
+    /** Whole people (validated); null counts as nobody. */
+    static int people(BigDecimal value) {
+        return value == null ? 0 : value.setScale(0, RoundingMode.HALF_UP).intValueExact();
     }
 
     private static <T> Map<T, Integer> indexBy(List<T> ids) {

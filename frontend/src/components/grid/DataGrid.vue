@@ -740,6 +740,7 @@ defineExpose<GridApi>({
                 <span class="dg-swatch" :style="{ background: (get(row, c) as string) || 'transparent' }" />
               </span>
               <span v-else-if="c.type === 'select'" class="dg-select">{{ display(row, c) }}<i class="pi pi-chevron-down" /></span>
+              <span v-else-if="c.empty && !display(row, c)" class="dg-text dg-empty">{{ c.empty }}</span>
               <span v-else class="dg-text">{{ display(row, c) }}</span>
             </td>
             <td v-if="hasRowMenu" class="dg-actions">
@@ -868,6 +869,7 @@ td.dg-active.dg-error { box-shadow: inset 0 0 0 2px var(--p-red-500); }
 .dg-new-row td { cursor: text; }
 .dg-new-row td.dg-readonly { background: transparent; }
 .dg-swatch { display: inline-block; width: 18px; height: 18px; border-radius: 4px; vertical-align: middle; border: 1px solid var(--p-content-border-color); }
+.dg-empty { color: var(--p-text-muted-color); opacity: 0.7; }
 .dg-select { display: flex; justify-content: space-between; align-items: center; }
 .dg-select .pi { font-size: 0.8rem; color: var(--p-text-muted-color); }
 .dg-actions { padding: 0; text-align: center; }

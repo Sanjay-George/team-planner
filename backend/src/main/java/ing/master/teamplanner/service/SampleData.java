@@ -30,38 +30,38 @@ final class SampleData {
         UUID tooling = b.project("Internal tooling cleanup", 3, null, null, "#7c3aed");
 
         UUID discovery = b.task(portal, "Discovery & specs", start.plusDays(28), List.of(),
-                d(po, "8", "1"), d(dev, "3", "0.5"));
+                d(po, "8", "1"), d(dev, "3", "1"));
         UUID design = b.task(portal, "UX & API design", List.of(discovery),
-                d(dev, "10", "1"), d(po, "4", "0.5"));
+                d(dev, "10", "1"), d(po, "4", "1"));
         UUID frontend = b.task(portal, "Frontend build", null, 90, List.of(design),
-                d(dev, "30", "2"), d(po, "3", "0.5"));
+                d(dev, "30", "2"), d(po, "3", "1"));
         UUID backend = b.task(portal, "Backend endpoints", List.of(design),
                 d(dev, "20", "1"));
         UUID uat = b.task(portal, "QA & acceptance", List.of(frontend, backend),
-                d(qa, "10", "1"), d(po, "4", "0.5"), d(dev, "4", "0.5"));
+                d(qa, "10", "1"), d(po, "4", "1"), d(dev, "4", "1"));
         b.task(portal, "Go-live", List.of(uat),
-                d(dev, "2", "1"), d(po, "1", "0.5"));
+                d(dev, "2", "1"), d(po, "1", "1"));
 
         UUID req = b.task(billing, "Requirements", List.of(),
                 d(po, "6", "1"));
         UUID provider = b.task(billing, "Payment provider integration", List.of(req),
                 d(dev, "25", "1"));
         UUID invoices = b.task(billing, "Invoice templates", List.of(req),
-                d(dev, "8", "0.5"), d(po, "2", "0.5"));
+                d(dev, "8", "1"), d(po, "2", "1"));
         b.task(billing, "Billing tests", List.of(provider, invoices),
-                d(qa, "8", "1"), d(dev, "3", "0.5"));
+                d(qa, "8", "1"), d(dev, "3", "1"));
 
         UUID dataModel = b.task(reporting, "Reporting data model", List.of(),
-                d(dev, "12", "1"), d(po, "3", "0.5"));
+                d(dev, "12", "1"), d(po, "3", "1"));
         UUID dashboards = b.task(reporting, "Dashboards", List.of(dataModel, backend),
-                d(dev, "15", "1"), d(po, "3", "0.5"));
+                d(dev, "15", "1"), d(po, "3", "1"));
         b.task(reporting, "Stakeholder review", List.of(dashboards),
-                d(po, "3", "1"), d(qa, "4", "0.5"));
+                d(po, "3", "1"), d(qa, "4", "1"));
 
         b.task(tooling, "CI pipeline cleanup", List.of(),
-                d(dev, "10", "0.5"));
+                d(dev, "10", "1"));
         b.task(tooling, "Docs refresh", List.of(),
-                d(dev, "4", "0.5"), d(po, "2", "0.5"));
+                d(dev, "4", "1"), d(po, "2", "1"));
 
         return new ScenarioDoc(null, "Sample: Q4 roadmap", start, ScenarioService.DEFAULT_PARALLEL_PCT, null, 0, null,
                 b.groups, b.projects, b.tasks);

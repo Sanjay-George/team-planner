@@ -11,8 +11,13 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import ing.master.teamplanner.service.ProblemBuilder;
+import ing.master.teamplanner.solver.ScheduleSimulator.Segment;
 
 class ScheduleSimulatorTest {
+
+    private static List<Segment> segmentsOf(ScheduleSimulator.Result r, int task) {
+        return r.segments().stream().filter(x -> x.task() == task).toList();
+    }
 
     private static ScheduleSimulator.Result run(TestScenarios s, UUID... order) {
         SimModel m = ProblemBuilder.build(s.doc(), null).model();
@@ -29,7 +34,7 @@ class ScheduleSimulatorTest {
         UUID dev = s.group("dev", "2");
         UUID po = s.group("po", "3");
         UUID p = s.project("p", 1);
-        UUID t = s.task(p, "t", List.of(), d(dev, "20", "1"), d(po, "5", "0.5"));
+        UUID t = s.task(p, "t", List.of(), d(dev, "20", "1"), d(po, "5", "1"));
 
         var r = run(s, t);
         assertEquals(0, r.start()[0]);
@@ -38,44 +43,38 @@ class ScheduleSimulatorTest {
     }
 
     @Test
-    void taskWaitsForItsWholeCrewInsteadOfTakingLeftovers() {
+    void taskStartsWithWhoeverIsFreeAndGrowsWhenMoreAre() {
         var s = new TestScenarios();
-        UUID po = s.group("po", "1.5");
+        UUID dev = s.group("dev", "3");
         UUID p = s.project("p", 1);
-        UUID a = s.task(p, "a", List.of(), d(po, "10", "1"));
-        UUID b = s.task(p, "b", List.of(), d(po, "10", "1"));
+        UUID a = s.task(p, "a", List.of(), d(dev, "10", "2"));
+        UUID b = s.task(p, "b", List.of(), d(dev, "10", "2"));
 
         var r = run(s, a, b);
-        assertEquals(9, r.end()[s.index(a)]);
-        // Only ½ is free while a runs, so b waits and then gets its crew of 1 for its whole duration.
-        assertEquals(10, r.start()[s.index(b)]);
-        var bSegments = r.segments().stream().filter(x -> x.task() == s.index(b)).toList();
-        assertEquals(List.of(new ScheduleSimulator.Segment(1, 0, 10, 19, 100)), bSegments);
+        assertEquals(4, r.end()[s.index(a)]);
+        // b doesn't wait for two devs: it starts with the one left over and gets the second when a is done.
+        assertEquals(0, r.start()[s.index(b)]);
+        assertEquals(List.of(new Segment(1, 0, 0, 4, 1), new Segment(1, 0, 5, 7, 2)), segmentsOf(r, s.index(b)));
     }
 
     @Test
-    void laterTasksFillGapsWithoutDelayingEarlierOnes() {
+    void taskEarlierInTheOrderTakesPeopleFromRunningOnes() {
         var s = new TestScenarios();
         UUID dev = s.group("dev", "2");
         UUID p = s.project("p", 1);
-        UUID a = s.task(p, "a", List.of(), d(dev, "10", "1"));
-        UUID pair = s.task(p, "pair", List.of(), d(dev, "4", "2"));
-        UUID small = s.task(p, "small", List.of(), d(dev, "5", "1"));
-        UUID big = s.task(p, "big", List.of(), d(dev, "12", "1"));
+        UUID prep = s.task(p, "prep", List.of(), d(dev, "2", "1"));
+        UUID urgent = s.task(p, "urgent", List.of(prep), d(dev, "10", "2"));
+        UUID later = s.task(p, "later", List.of(), d(dev, "20", "2"));
 
-        var r = run(s, a, pair, small, big);
-        assertEquals(0, r.start()[s.index(a)]);
-        // pair needs both devs, so it waits for a; its slot (days 10–11) is kept for it.
-        assertEquals(10, r.start()[s.index(pair)]);
-        assertEquals(11, r.end()[s.index(pair)]);
-        // small fits in the free dev's time before then...
-        assertEquals(0, r.start()[s.index(small)]);
-        // ...but big would run into pair's days, so it goes after pair.
-        assertEquals(12, r.start()[s.index(big)]);
+        var r = run(s, prep, urgent, later);
+        assertEquals(2, r.start()[s.index(urgent)]);
+        assertEquals(6, r.end()[s.index(urgent)]);
+        // later works with the dev prep leaves free, pauses while urgent needs both, then gets both.
+        assertEquals(List.of(new Segment(2, 0, 0, 1, 1), new Segment(2, 0, 7, 15, 2)), segmentsOf(r, s.index(later)));
     }
 
     @Test
-    void teamsOfATaskStartTogetherAndLeaveWhenTheirPartIsDone() {
+    void teamsStartTheirPartOfATaskIndependently() {
         var s = new TestScenarios();
         UUID dev = s.group("dev", "1");
         UUID po = s.group("po", "1");
@@ -84,33 +83,30 @@ class ScheduleSimulatorTest {
         UUID y = s.task(p, "y", List.of(), d(dev, "2", "1"), d(po, "5", "1"));
 
         var r = run(s, x, y);
-        // PO is free from day 0, but y starts when Dev is free too.
-        assertEquals(10, r.start()[s.index(y)]);
-        assertEquals(14, r.end()[s.index(y)]);
-        var ySegments = r.segments().stream().filter(seg -> seg.task() == s.index(y)).toList();
-        assertEquals(List.of(new ScheduleSimulator.Segment(1, 0, 10, 11, 100),
-                new ScheduleSimulator.Segment(1, 1, 10, 14, 100)), ySegments);
+        // PO starts on y right away; Dev joins when x is done.
+        assertEquals(0, r.start()[s.index(y)]);
+        assertEquals(11, r.end()[s.index(y)]);
+        assertEquals(List.of(new Segment(1, 0, 10, 11, 1), new Segment(1, 1, 0, 4, 1)),
+                segmentsOf(r, s.index(y)).stream().sorted(java.util.Comparator.comparingInt(Segment::group)).toList());
     }
 
     @Test
     void parallelShareMakesBiggerCrewsLessEfficient() {
         var s = new TestScenarios();
         s.parallelPct = 80;
-        UUID dev = s.group("dev", "3");
+        UUID dev = s.group("dev", "8");
         UUID p = s.project("p", 1);
         UUID one = s.task(p, "one", List.of(), d(dev, "20", "1"));
         UUID two = s.task(p, "two", List.of(), d(dev, "20", "2"));
-        UUID half = s.task(p, "half", List.of(), d(dev, "20", "0.5"));
-        UUID oneAndHalf = s.task(p, "one and a half", List.of(), d(dev, "20", "1.5"));
+        UUID three = s.task(p, "three", List.of(), d(dev, "20", "3"));
         UUID serial = s.task(p, "serial", null, 0, List.of(), d(dev, "20", "2"));
-        SimModel m = ProblemBuilder.build(s.doc(), null).model();
 
-        // days = person-days × (p + heads × (1 − p)) / people
-        assertEquals(20, m.duration()[s.index(one)][0]);
-        assertEquals(12, m.duration()[s.index(two)][0]); // 20 × 1.2 / 2
-        assertEquals(40, m.duration()[s.index(half)][0]); // one head at 50%: no overhead
-        assertEquals(16, m.duration()[s.index(oneAndHalf)][0]); // two heads: 20 × 1.2 / 1.5
-        assertEquals(20, m.duration()[s.index(serial)][0]); // 0% parallel: a second person adds nothing
+        var r = run(s, one, two, three, serial);
+        // days = person-days × (p + people × (1 − p)) / people, rounded up
+        assertEquals(19, r.end()[s.index(one)]);
+        assertEquals(11, r.end()[s.index(two)]); // 20 × 1.2 / 2 = 12
+        assertEquals(9, r.end()[s.index(three)]); // 20 × 1.4 / 3 = 9.3
+        assertEquals(19, r.end()[s.index(serial)]); // 0% parallel: a second person adds nothing
     }
 
     @Test
