@@ -6,6 +6,7 @@ import { LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent, MarkLineComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { PlanResult } from '../api'
+import { isDark } from '../theme'
 
 use([LineChart, GridComponent, LegendComponent, TooltipComponent, MarkLineComponent, CanvasRenderer])
 
@@ -23,7 +24,16 @@ function workingDates(start: string, count: number) {
   return out
 }
 
+/** echarts draws on a canvas, so it needs the theme's colours as values. */
+function token(name: string) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+}
+
 const option = computed(() => {
+  void isDark.value // recompute when the colour mode changes
+  const text = token('--p-text-color')
+  const muted = token('--p-text-muted-color')
+  const border = token('--p-content-border-color')
   const r = props.result
   const lastDay = Math.max(0, ...r.groups.flatMap(g => g.load.map(s => s.toDay)))
   const dates = workingDates(r.startDate, lastDay + 1)
@@ -41,16 +51,35 @@ const option = computed(() => {
     }
   })
   return {
-    tooltip: { trigger: 'axis', valueFormatter: (v: number) => `${v}%` },
-    legend: {},
-    grid: { left: 50, right: 20, top: 40, bottom: 30 },
-    xAxis: { type: 'category', data: dates },
-    yAxis: { type: 'value', max: 100, axisLabel: { formatter: '{value}%' } },
+    // Readable on light and dark backgrounds (echarts' default palette has a near-black entry).
+    color: ['#6366f1', '#f59e0b', '#10b981', '#ef4444', '#06b6d4', '#a855f7', '#ec4899', '#84cc16'],
+    textStyle: { color: text },
+    tooltip: {
+      trigger: 'axis',
+      valueFormatter: (v: number) => `${v}%`,
+      backgroundColor: token('--p-content-background'),
+      borderColor: border,
+      textStyle: { color: text },
+    },
+    legend: { top: 0, textStyle: { color: text, fontSize: 14 } },
+    grid: { left: 8, right: 20, top: 36, bottom: 8, containLabel: true },
+    xAxis: {
+      type: 'category',
+      data: dates,
+      axisLabel: { color: muted, fontSize: 13 },
+      axisLine: { lineStyle: { color: border } },
+    },
+    yAxis: {
+      type: 'value',
+      max: 100,
+      axisLabel: { formatter: '{value}%', color: muted, fontSize: 13 },
+      splitLine: { lineStyle: { color: border } },
+    },
     series,
   }
 })
 </script>
 
 <template>
-  <v-chart :option="option" autoresize style="height: 260px" />
+  <v-chart :option="option" autoresize style="height: 300px" />
 </template>

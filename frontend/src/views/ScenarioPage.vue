@@ -1,30 +1,170 @@
 <script setup lang="ts">
-import { watch } from 'vue'
-import { onBeforeRouteLeave } from 'vue-router'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
+import Button from 'primevue/button'
+import DatePicker from 'primevue/datepicker'
+import { ApiError } from '../api'
 import { useScenario } from '../store'
-import EditorTab from '../components/EditorTab.vue'
-import PlanTab from '../components/PlanTab.vue'
-import WhatIfTab from '../components/WhatIfTab.vue'
+import InputsTab from '../components/InputsTab.vue'
+import SaveStatus from '../components/shell/SaveStatus.vue'
+
+// The plan and what-if tabs pull in the chart libraries; load them only when opened.
+const PlanTab = defineAsyncComponent(() => import('../components/PlanTab.vue'))
+const WhatIfTab = defineAsyncComponent(() => import('../components/WhatIfTab.vue'))
 
 const props = defineProps<{ id: string; tab?: string }>()
 const store = useScenario()
+const route = useRoute()
+const nameInput = ref<HTMLInputElement>()
+const loadError = ref('')
 
-watch(() => props.id, id => store.load(id), { immediate: true })
+watch(() => props.id, async id => {
+  loadError.value = ''
+  try {
+    await store.load(id)
+    if (route.query.new) nextTick(() => nameInput.value?.select())
+  } catch (e) {
+    loadError.value = e instanceof ApiError && e.status === 404 ? 'This scenario no longer exists.' : (e as Error).message
+  }
+}, { immediate: true })
 
-onBeforeRouteLeave(() => !store.dirty || confirm('You have unsaved changes. Leave anyway?'))
+const ready = computed(() => store.doc?.id === props.id)
+const nameError = computed(() => store.issues.find(i => i.table === 'scenario' && i.col === 'name')?.message)
+
+const startDate = computed<Date | null>({
+  get: () => {
+    const s = store.doc?.startDate
+    if (!s) return null
+    const [y, m, d] = s.split('-').map(Number)
+    return new Date(y, m - 1, d)
+  },
+  set: (d: Date | null) => {
+    if (!store.doc) return
+    store.doc.startDate = d
+      ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      : ''
+  },
+})
+
+const tabs = [
+  { key: undefined, label: 'Inputs', icon: 'pi pi-pencil' },
+  { key: 'plan', label: 'Plan', icon: 'pi pi-calendar' },
+  { key: 'whatif', label: 'What if', icon: 'pi pi-users' },
+]
+
+function isEditable(el: EventTarget | null) {
+  return el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
+}
+
+function onKey(e: KeyboardEvent) {
+  if (!(e.metaKey || e.ctrlKey) || isEditable(e.target) || !ready.value) return
+  const k = e.key.toLowerCase()
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); store.undo() }
+  else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); store.redo() }
+}
+
+function onBeforeUnload(e: BeforeUnloadEvent) {
+  if (store.dirty) {
+    void store.flush()
+    e.preventDefault()
+  }
+}
+
+window.addEventListener('keydown', onKey)
+window.addEventListener('beforeunload', onBeforeUnload)
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  window.removeEventListener('beforeunload', onBeforeUnload)
+})
+
+async function canLeave() {
+  if (await store.flush()) return true
+  return confirm('Some changes could not be saved. Leave anyway and lose them?')
+}
+
+onBeforeRouteLeave(canLeave)
+onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() : true))
 </script>
 
 <template>
-  <template v-if="store.doc && store.doc.id === id">
-    <h2>{{ store.doc.name }} <span v-if="store.dirty" class="muted">(unsaved)</span></h2>
-    <nav class="tabs">
-      <router-link :to="`/scenarios/${id}`">Inputs</router-link>
-      <router-link :to="`/scenarios/${id}/plan`">Plan</router-link>
-      <router-link :to="`/scenarios/${id}/whatif`">What if</router-link>
-    </nav>
-    <PlanTab v-if="tab === 'plan'" :key="`plan-${id}`" />
-    <WhatIfTab v-else-if="tab === 'whatif'" :key="`whatif-${id}`" />
-    <EditorTab v-else />
-  </template>
-  <p v-else class="muted">Loading…</p>
+  <div v-if="loadError" class="page-message">
+    <p>{{ loadError }}</p>
+    <router-link to="/">Back to the start page</router-link>
+  </div>
+  <div v-else-if="ready && store.doc" class="scenario">
+    <header class="scenario-head">
+      <div class="title-row">
+        <input ref="nameInput" v-model="store.doc.name" class="title" :class="{ invalid: nameError }"
+               :title="nameError" aria-label="Scenario name" placeholder="Scenario name" />
+        <SaveStatus />
+        <span class="spacer" />
+        <Button v-tooltip.bottom="'Undo (Ctrl/⌘+Z)'" icon="pi pi-undo" text rounded aria-label="Undo"
+                :disabled="!store.canUndo" @click="store.undo()" />
+        <Button v-tooltip.bottom="'Redo (Ctrl/⌘+Shift+Z)'" icon="pi pi-refresh" text rounded aria-label="Redo"
+                :disabled="!store.canRedo" @click="store.redo()" />
+      </div>
+      <div class="meta-row">
+        <label class="start">
+          Plan starts
+          <DatePicker v-model="startDate" date-format="d M yy" show-icon icon-display="input" size="small"
+                      :manual-input="false" class="start-picker" />
+        </label>
+        <span v-if="store.doc.parentId" class="muted">Copy of another scenario</span>
+      </div>
+      <nav class="tabs">
+        <router-link v-for="t in tabs" :key="t.label" :to="`/scenarios/${id}${t.key ? `/${t.key}` : ''}`"
+                     class="tab" :class="{ active: (tab || undefined) === t.key }">
+          <i :class="t.icon" /> {{ t.label }}
+        </router-link>
+      </nav>
+    </header>
+
+    <InputsTab v-if="!tab" />
+    <PlanTab v-else-if="tab === 'plan'" :key="`plan-${id}`" />
+    <div v-else-if="tab === 'whatif'" class="legacy-tab">
+      <WhatIfTab :key="`whatif-${id}`" />
+    </div>
+  </div>
+  <p v-else class="page-message muted">Loading…</p>
 </template>
+
+<style scoped>
+.scenario-head { margin-bottom: 20px; }
+.title-row { display: flex; align-items: center; gap: 16px; }
+.title {
+  font: inherit;
+  font-size: 1.6rem;
+  font-weight: 650;
+  color: var(--p-text-color);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 2px 6px;
+  margin-left: -7px;
+  min-width: 12ch;
+  width: min(36ch, 50vw);
+}
+.title:hover { border-color: var(--p-content-border-color); }
+.title:focus { outline: none; border-color: var(--p-primary-color); background: var(--p-content-background); }
+.title.invalid { border-color: var(--p-red-500); }
+.spacer { flex: 1; }
+.meta-row { display: flex; align-items: center; gap: 16px; margin: 4px 0 16px; color: var(--p-text-muted-color); }
+.start { display: inline-flex; align-items: center; gap: 8px; }
+.start-picker { width: 11rem; }
+.muted { color: var(--p-text-muted-color); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--p-content-border-color); }
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--p-text-muted-color);
+  text-decoration: none;
+  font-weight: 500;
+}
+.tab:hover { color: var(--p-text-color); }
+.tab.active { color: var(--p-primary-color); border-bottom-color: var(--p-primary-color); }
+.page-message { padding: 40px 0; }
+</style>

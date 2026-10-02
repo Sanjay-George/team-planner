@@ -1,8 +1,47 @@
+<script setup lang="ts">
+import Button from 'primevue/button'
+import ConfirmDialog from 'primevue/confirmdialog'
+import Toast from 'primevue/toast'
+import { useToast } from 'primevue/usetoast'
+import type { ToastMessageOptions } from 'primevue/toast'
+import ScenarioSidebar from './components/shell/ScenarioSidebar.vue'
+import { useScenario } from './store'
+
+const store = useScenario()
+const toast = useToast()
+
+function undo(message: ToastMessageOptions) {
+  store.undo()
+  toast.remove(message)
+}
+</script>
+
 <template>
-  <header>
-    <router-link to="/"><strong>Team Planner</strong></router-link>
-  </header>
-  <main>
-    <router-view />
-  </main>
+  <div class="shell">
+    <ScenarioSidebar />
+    <main class="shell-main">
+      <router-view />
+    </main>
+  </div>
+  <Toast position="bottom-right" />
+  <Toast group="undo" position="bottom-center">
+    <template #message="{ message }">
+      <div class="undo-toast">
+        <div>
+          <div class="undo-summary">{{ message.summary }}</div>
+          <div v-if="message.detail" class="undo-detail">{{ message.detail }}</div>
+        </div>
+        <Button label="Undo" size="small" @click="undo(message)" />
+      </div>
+    </template>
+  </Toast>
+  <ConfirmDialog />
 </template>
+
+<style scoped>
+.shell { display: flex; min-height: 100vh; }
+.shell-main { flex: 1; min-width: 0; padding: 24px 32px 48px; }
+.undo-toast { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; }
+.undo-summary { font-weight: 600; }
+.undo-detail { font-size: 0.9rem; opacity: 0.85; }
+</style>

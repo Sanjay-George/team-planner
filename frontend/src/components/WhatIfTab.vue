@@ -24,8 +24,8 @@ async function loadBatch(batchId: string) {
 }
 
 async function runMarginal() {
-  if (store.dirty) {
-    alert('Save your changes on the Inputs tab first.')
+  if (!(await store.flush())) {
+    alert('Fix the problems on the Inputs tab first.')
     return
   }
   busy.value = true

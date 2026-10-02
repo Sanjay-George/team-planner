@@ -8,7 +8,7 @@ export interface Project {
 export interface Demand { groupId: string; effort: number; maxAlloc: number }
 export interface Task {
   id: string; key: string; projectId: string; name: string
-  demands: Demand[]; dependsOn: string[]
+  demands: Demand[]; dependsOn: string[]; deadline: string | null
 }
 export interface ScenarioDoc {
   id: string; name: string; startDate: string; parentId: string | null
@@ -29,7 +29,7 @@ export interface AllocSegment { groupId: string; from: string; to: string; fromD
 export interface TaskResult {
   taskId: string; taskKey: string; projectId: string; name: string; finished: boolean
   start: string | null; end: string | null; startDay: number | null; endDay: number | null
-  allocations: AllocSegment[]
+  allocations: AllocSegment[]; deadline: string | null; lateDays: number | null
 }
 export interface ProjectResult {
   projectId: string; projectKey: string; name: string; priority: number
