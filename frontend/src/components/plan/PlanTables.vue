@@ -17,6 +17,10 @@ const projects = computed(() => {
   return props.a.projects.map(p => ({ a: p, b: byKey.get(p.projectKey) ?? null }))
 })
 
+/** Keys of the tasks and projects in B's plan; what A has and B doesn't, B leaves out. */
+const inB = computed(() => (props.b ? new Set([...props.b.tasks.map(t => t.taskKey), ...props.b.projects.map(p => p.projectKey)]) : null))
+const outOfB = (key: string) => !!inB.value && !inB.value.has(key)
+
 const deadlines = computed(() => {
   const a = new Map(deadlineRows(props.a).map(d => [d.key, d]))
   const b = new Map(props.b ? deadlineRows(props.b).map(d => [d.key, d]) : [])
@@ -57,8 +61,11 @@ const lateText = (d: DeadlineRow) => (d.finish ? `${d.late} ${d.late === 1 ? 'da
               <td>{{ formatDate(p.a.start) || '—' }}</td>
               <td>{{ formatDate(p.a.finish) || '—' }}</td>
               <template v-if="cmp">
-                <td>{{ formatDate(p.b?.finish) || '—' }}</td>
-                <td><ChangeTag :days="dayChange(p.a.finish, p.b?.finish)" /></td>
+                <td v-if="!p.b" colspan="2"><span class="ui-tag same">not in B</span></td>
+                <template v-else>
+                  <td>{{ formatDate(p.b.finish) || '—' }}</td>
+                  <td><ChangeTag :days="dayChange(p.a.finish, p.b.finish)" /></td>
+                </template>
               </template>
             </tr>
           </tbody>
@@ -88,6 +95,7 @@ const lateText = (d: DeadlineRow) => (d.finish ? `${d.late} ${d.late === 1 ? 'da
                   {{ formatDate(side.deadline) }}
                   <span class="ui-tag" :class="side.late ? 'bad' : 'good'">{{ side.late ? lateText(side) : 'on time' }}</span>
                 </template>
+                <span v-else-if="i && outOfB(d.key)" class="ui-tag same">not in B</span>
                 <span v-else class="muted">—</span>
               </td>
             </tr>

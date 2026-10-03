@@ -33,7 +33,7 @@ final class TestScenarios {
 
     UUID project(String name, int priority, LocalDate deadline, LocalDate earliestStart) {
         UUID id = UUID.randomUUID();
-        projects.add(new ProjectDto(id, id, name, priority, deadline, earliestStart, null));
+        projects.add(new ProjectDto(id, id, name, priority, deadline, earliestStart, null, false));
         return id;
     }
 
@@ -49,7 +49,7 @@ final class TestScenarios {
     UUID task(UUID project, String name, LocalDate deadline, Integer parallelPct, List<UUID> deps,
               DemandDto... demands) {
         UUID id = UUID.randomUUID();
-        tasks.add(new TaskDto(id, id, project, name, List.of(demands), deps, deadline, parallelPct));
+        tasks.add(new TaskDto(id, id, project, name, List.of(demands), deps, deadline, parallelPct, false));
         return id;
     }
 

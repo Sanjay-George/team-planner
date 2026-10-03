@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import type { PlanResult, ScenarioDoc } from '../../api'
 import { formatDate } from '../../lib/format'
 import ChangeTag from './ChangeTag.vue'
-import { busiestTeam, dayChange, deadlinesMet, percent, teamShare } from './summary'
+import { busiestTeam, dayChange, deadlineRows, deadlinesMet, percent, teamShare } from './summary'
 
 /** The four headline numbers of a plan. With {@code b}, each shows A → B and the change. */
 const props = defineProps<{ a: PlanResult; doc: ScenarioDoc; b?: PlanResult | null }>()
@@ -13,15 +13,35 @@ const emit = defineEmits<{ show: ['projects' | 'deadlines' | 'load'] }>()
 const cmp = computed(() => !!props.b)
 const shortDate = (d: string | null) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '—')
 
-const deadlines = computed(() => ({ a: deadlinesMet(props.a), b: props.b ? deadlinesMet(props.b) : null }))
-const deadlineText = (m: { met: number; total: number }) => (m.total ? `${m.met} of ${m.total}` : 'none set')
+/** How many of A's tasks B leaves out. */
+const outOfB = computed(() => {
+  if (!props.b) return 0
+  const inB = new Set(props.b.tasks.map(t => t.taskKey))
+  return props.a.tasks.filter(t => !inB.has(t.taskKey)).length
+})
 
-/** B setting or dropping deadlines, or else meeting more or fewer of them. */
+const deadlines = computed(() => ({ a: deadlinesMet(props.a), b: props.b ? deadlinesMet(props.b) : null }))
+/** A's deadlines on tasks and projects B leaves out. */
+const deadlinesOut = computed(() => {
+  if (!props.b) return 0
+  const inB = new Set([...props.b.tasks.map(t => t.taskKey), ...props.b.projects.map(p => p.projectKey)])
+  return deadlineRows(props.a).filter(d => !inB.has(d.key)).length
+})
+const deadlineText = (m: { met: number; total: number }) => (m.total ? `${m.met} of ${m.total}` : 'none set')
+const deadlineTextB = computed(() => (!deadlines.value.b?.total && deadlinesOut.value ? 'none left' : deadlineText(deadlines.value.b!)))
+
+/** B setting, dropping or leaving out deadlines, or else meeting more or fewer of them. */
 const deadlineTag = computed(() => {
   const { a, b } = deadlines.value
   if (!b) return null
   const plural = (n: number) => `${n} deadline${n === 1 ? '' : 's'}`
-  if (b.total !== a.total) return { tone: 'same', text: b.total > a.total ? `B adds ${plural(b.total - a.total)}` : `B drops ${plural(a.total - b.total)}` }
+  if (b.total !== a.total) {
+    const fewer = a.total - b.total
+    return {
+      tone: 'same',
+      text: fewer < 0 ? `B adds ${plural(-fewer)}` : fewer === deadlinesOut.value ? `${plural(fewer)} left out` : `B drops ${plural(fewer)}`,
+    }
+  }
   if (b.met !== a.met) return { tone: b.met > a.met ? 'good' : 'bad', text: `${b.met > a.met ? '+' : '−'}${Math.abs(b.met - a.met)} met` }
   return null
 })
@@ -46,7 +66,7 @@ const finishes = computed(() => {
     return {
       key: p.projectKey, name: p.name,
       color: props.doc.projects.find(x => x.key === p.projectKey)?.color ?? 'var(--side-a)',
-      a: p.finishDay, b: q?.finishDay ?? null, finish: p.finish, change: dayChange(p.finish, q?.finish),
+      a: p.finishDay, b: q?.finishDay ?? null, finish: p.finish, change: dayChange(p.finish, q?.finish), out: !q,
     }
   })
   const max = Math.max(1, ...rows.flatMap(r => [r.a ?? 0, r.b ?? 0])) + 1
@@ -63,13 +83,14 @@ const finishes = computed(() => {
         <span v-else class="to">{{ formatDate(a.endDate) || '—' }}</span>
       </div>
       <ChangeTag v-if="cmp" :days="dayChange(a.endDate, b!.endDate)" long />
+      <span v-if="outOfB" class="without">B without {{ outOfB }} {{ outOfB === 1 ? 'task' : 'tasks' }}</span>
       <button type="button" class="card-link" @click="emit('show', 'projects')">Projects <i class="pi pi-arrow-down" /></button>
     </div>
 
     <div class="ui-card stat deadlines">
       <div class="label">Deadlines met</div>
       <div class="value">
-        <template v-if="cmp"><span class="from">{{ deadlineText(deadlines.a) }} →</span><span class="to">{{ deadlineText(deadlines.b!) }}</span></template>
+        <template v-if="cmp"><span class="from">{{ deadlineText(deadlines.a) }} →</span><span class="to">{{ deadlineTextB }}</span></template>
         <span v-else class="to" :class="{ bad: deadlines.a.met < deadlines.a.total }">{{ deadlineText(deadlines.a) }}</span>
       </div>
       <span v-if="deadlineTag" class="ui-tag" :class="deadlineTag.tone">{{ deadlineTag.text }}</span>
@@ -121,7 +142,8 @@ const finishes = computed(() => {
             <b v-else-if="r.a !== null" class="dot" :style="{ left: finishes.at(r.a), background: r.color }" />
           </span>
           <span class="fval">
-            <ChangeTag v-if="cmp" :days="r.change" hide-same />
+            <span v-if="cmp && r.out" class="muted">not in B</span>
+            <ChangeTag v-else-if="cmp" :days="r.change" hide-same />
             <span v-else class="muted">{{ shortDate(r.finish) }}</span>
           </span>
         </div>
@@ -194,4 +216,5 @@ const finishes = computed(() => {
 .dot.b { background: var(--side-b); }
 .fval { text-align: right; font-variant-numeric: tabular-nums; }
 .muted { color: var(--p-text-muted-color); }
+.without { font-size: 0.78rem; color: var(--p-text-muted-color); }
 </style>

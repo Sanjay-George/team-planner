@@ -23,6 +23,8 @@ public class Project extends PanacheEntityBase {
     @Column(name = "earliest_start")
     public LocalDate earliestStart;
     public String color;
+    /** Left out of the plan with all its tasks (B only). */
+    public boolean excluded;
     @Column(name = "sort_index")
     public int sortIndex;
 }

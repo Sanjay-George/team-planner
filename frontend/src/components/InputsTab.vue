@@ -9,7 +9,7 @@ import type { MenuItem } from 'primevue/menuitem'
 import Popover from 'primevue/popover'
 import { useToast } from 'primevue/usetoast'
 import { uuid, type Group, type Task } from '../api'
-import { baseline, demandIn } from '../lib/alternative'
+import { baseline, demandIn, leftOut, type Out } from '../lib/alternative'
 import { formatDate, formatNumber, PROJECT_COLORS } from '../lib/format'
 import { taskDays, DEFAULT_PARALLEL_PCT, PARALLEL_HELP } from '../lib/people'
 import { daysCol, dependentsOf, issueKey, PARALLEL_COL, peopleCol, type Issue, type Table } from '../lib/validate'
@@ -19,7 +19,8 @@ import type { GridApi, GridColumn, GridRow, MoveTarget } from './grid/types'
 
 /**
  * The Input step. {@code base}: the plan, all editable. {@code b}: its alternative B, where only teams, their work
- * on each task, project priority and dates, and task deadlines can change; cells that differ from A show A's value.
+ * on each task, project priority and dates, task deadlines, and which projects and tasks are in can change; cells that
+ * differ from A show A's value.
  * {@code a-view}: the plan, read-only, next to B.
  */
 const props = defineProps<{ mode?: 'base' | 'b' | 'a-view' }>()
@@ -106,6 +107,7 @@ function projectDiff(row: GridRow, col: GridColumn): Diff | undefined {
   const p = base.value && projectById(row.id)
   const o = p && base.value!.projects.get(p.key)
   if (!p || !o) return undefined
+  if (col.key === IN_COL) return p.excluded ? { tip: 'Left out of B' } : undefined
   if (col.key === 'priority' && o.priority !== p.priority) return diff(`P${o.priority}`)
   if ((col.key === 'deadline' || col.key === 'earliestStart') && (o[col.key] ?? null) !== (p[col.key] ?? null)) {
     return diff(formatDate(o[col.key]))
@@ -116,6 +118,7 @@ function projectDiff(row: GridRow, col: GridColumn): Diff | undefined {
 function taskDiff(row: GridRow, col: GridColumn): Diff | undefined {
   const t = base.value && taskById.value.get(row.id)
   if (!t) return undefined
+  if (col.key === IN_COL) return t.excluded ? { tip: 'Left out of B' } : undefined
   if (col.key === 'deadline') {
     const o = base.value!.tasks.get(t.key)
     return o && (o.deadline ?? null) !== (t.deadline ?? null) ? diff(formatDate(o.deadline)) : undefined
@@ -133,9 +136,27 @@ const tipOf = (f: (row: GridRow, col: GridColumn) => Diff | undefined) => (row: 
 const wasOf = (f: (row: GridRow, col: GridColumn) => Diff | undefined) => (row: GridRow, col: GridColumn) => f(row, col)?.was
 const allReadonly = () => true
 
-/** B: only the tasks with a changed cell. */
+/** B: only the tasks with a changed cell, or out of B. */
 const onlyChanged = ref(false)
-const taskIsChanged = (t: Task) => taskColumns.value.some(c => !!taskDiff({ id: t.id, kind: 'data' }, c))
+const taskIsChanged = (t: Task) => out.value.has(t.id) || taskColumns.value.some(c => !!taskDiff({ id: t.id, kind: 'data' }, c))
+
+// ---- In B (B only): projects and tasks can be left out ----
+
+const IN_COL = 'in'
+/** Tasks out of B, and why. */
+const out = computed(() => (mode === 'b' ? leftOut(doc.value) : new Map<string, Out>()))
+const inColumn = (what: string): GridColumn => ({
+  key: IN_COL, header: 'In B', type: 'check', width: 64, sticky: true,
+  help: `Untick to leave the ${what} out of B and see what fits without it. Tasks that wait for it are left out too.`,
+})
+
+/** Why a task is out, for the tooltip on its In B box. */
+function outText(t: Task) {
+  const o = out.value.get(t.id)
+  if (!o || o.by === 'self') return undefined
+  if (o.by === 'project') return 'Out with its project.'
+  return `Out: waits for ${o.ids.map(id => taskById.value.get(id)?.name || '?').join(', ')}.`
+}
 
 // ---- Teams ----
 
@@ -187,7 +208,8 @@ function removeGroups(rows: GridRow[]) {
 // ---- Projects ----
 
 const priorityOptions = [1, 2, 3, 4, 5].map(n => ({ label: `P${n}`, value: n }))
-const projectColumns: GridColumn[] = [
+const projectColumns = computed<GridColumn[]>(() => [
+  ...(mode === 'b' ? [inColumn('project')] : []),
   { key: 'name', header: 'Project', type: 'text', width: 240 },
   {
     key: 'priority', header: 'Priority', type: 'select', width: 96, options: priorityOptions,
@@ -202,24 +224,26 @@ const projectColumns: GridColumn[] = [
     help: 'Optional. No work on this project starts before this date.',
   },
   { key: 'color', header: 'Color', type: 'color', width: 64 },
-]
+])
 const projectRows = computed<GridRow[]>(() => [
-  ...doc.value.projects.map(p => ({ id: p.id, kind: 'data' as const })),
+  ...doc.value.projects.map(p => ({ id: p.id, kind: 'data' as const, off: mode === 'b' && !!p.excluded })),
   ...(locked ? [] : [{ id: 'new:projects', kind: 'new' as const }]),
 ])
 const projectById = (id: string) => doc.value.projects.find(p => p.id === id)
-/** In B, a project's priority and dates are its own; the rest follows A. */
+/** In B, a project's priority and dates, and whether it is in, are its own; the rest follows A. */
 const projectReadonly = (_row: GridRow, col: GridColumn) =>
-  readOnly || (locked && !['priority', 'deadline', 'earliestStart'].includes(col.key))
+  readOnly || (locked && ![IN_COL, 'priority', 'deadline', 'earliestStart'].includes(col.key))
 
 function getProject(row: GridRow, col: GridColumn) {
   const p = projectById(row.id)
+  if (p && col.key === IN_COL) return !p.excluded
   return p ? p[col.key as 'name' | 'priority' | 'deadline' | 'earliestStart' | 'color'] : null
 }
 function setProject(row: GridRow, col: GridColumn, v: unknown) {
   const p = projectById(row.id)
   if (!p) return
-  if (col.key === 'name') p.name = String(v ?? '')
+  if (col.key === IN_COL) p.excluded = !v
+  else if (col.key === 'name') p.name = String(v ?? '')
   else if (col.key === 'priority') { if (typeof v === 'number') p.priority = v }
   else Object.assign(p, { [col.key]: v ?? null })
 }
@@ -246,6 +270,7 @@ function removeProjects(rows: GridRow[]) {
 // ---- Tasks ----
 
 const taskColumns = computed<GridColumn[]>(() => [
+  ...(mode === 'b' ? [inColumn('task')] : []),
   { key: 'name', header: 'Task', type: 'text', width: 260, sticky: true },
   ...doc.value.groups.flatMap(g => {
     const team = g.name || 'this team'
@@ -320,8 +345,9 @@ const taskRows = computed<GridRow[]>(() => {
     if ((q || onlyChanged.value) && !tasks.length) return []
     const section = `sec:${p.id}`
     return [
-      { id: section, kind: 'section' as const, label: p.name || 'Unnamed project', color: p.color, meta: `P${p.priority}` },
-      ...tasks.map(t => ({ id: t.id, kind: 'data' as const, section })),
+      { id: section, kind: 'section' as const, label: p.name || 'Unnamed project', color: p.color,
+        meta: mode === 'b' && p.excluded ? `P${p.priority} · not in B` : `P${p.priority}` },
+      ...tasks.map(t => ({ id: t.id, kind: 'data' as const, section, off: out.value.has(t.id) })),
       ...(locked || q ? [] : [{ id: `new:${p.id}`, kind: 'new' as const, section }]),
     ]
   })
@@ -340,6 +366,7 @@ function parseCol(key: string): { kind: 'days' | 'people'; group: Group } | null
 function getTask(row: GridRow, col: GridColumn) {
   const t = taskById.value.get(row.id)
   if (!t) return null
+  if (col.key === IN_COL) return !out.value.has(t.id)
   if (col.key === 'name') return t.name
   if (col.key === 'deps') return t.dependsOn
   if (col.key === 'deadline') return t.deadline ?? null
@@ -357,6 +384,7 @@ function defaultPeople(g: Group) {
 function setTask(row: GridRow, col: GridColumn, v: unknown) {
   const t = taskById.value.get(row.id)
   if (!t) return
+  if (col.key === IN_COL) { t.excluded = !v; return }
   if (col.key === 'name') { t.name = String(v ?? ''); return }
   if (col.key === 'deps') { t.dependsOn = Array.isArray(v) ? v.filter(id => id !== t.id) : []; return }
   if (col.key === 'deadline') { t.deadline = (v as string | null) ?? null; return }
@@ -380,6 +408,8 @@ function setTask(row: GridRow, col: GridColumn, v: unknown) {
 }
 
 function taskReadonly(row: GridRow, col: GridColumn) {
+  // A task out with its project, or because it waits for one that is out, comes back with that one.
+  if (col.key === IN_COL) return readOnly || (out.value.get(row.id)?.by ?? 'self') !== 'self'
   if (readOnly || (locked && !parseCol(col.key) && col.key !== 'deadline')) return true
   return col.key.startsWith('people:') && getTask(row, { ...col, key: col.key.replace('people:', 'days:') }) === null
 }
@@ -390,6 +420,7 @@ const parallelOf = (t: Task) => t.parallelPct ?? doc.value.parallelPct ?? DEFAUL
 function taskHint(row: GridRow, col: GridColumn) {
   const t = taskById.value.get(row.id)
   if (!t) return undefined
+  if (col.key === IN_COL) return outText(t)
   if (col.key === PARALLEL_COL) {
     return t.parallelPct === null ? `Empty: uses the plan's default, ${parallelOf(t)}%.` : undefined
   }
@@ -550,7 +581,7 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
       <section class="ui-card">
         <header class="ui-card-head">
           <h3>Projects</h3>
-          <i v-if="mode === 'b'" v-tooltip.bottom="'Projects follow A. Priority, deadline and not before can change in B.'" class="pi pi-lock ui-info" />
+          <i v-if="mode === 'b'" v-tooltip.bottom="'Projects follow A. In B, priority, deadline, not before and In B can change.'" class="pi pi-lock ui-info" />
           <i v-else v-tooltip.bottom="'Priority decides who goes first when teams are busy.'" class="pi pi-info-circle ui-info" />
         </header>
         <DataGrid ref="projectsGrid" label="Projects" :columns="projectColumns" :rows="projectRows" :get="getProject"

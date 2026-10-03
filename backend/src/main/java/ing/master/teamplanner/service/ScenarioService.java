@@ -5,10 +5,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
@@ -156,10 +158,10 @@ public class ScenarioService {
         return new ScenarioDoc(s.id, s.name, s.startDate, s.parallelPct, s.parentId, s.version, s.updatedAt,
                 groups.stream().map(g -> new GroupDto(g.id, g.key, g.name, g.capacityFte)).toList(),
                 projects.stream().map(p -> new ProjectDto(p.id, p.key, p.name, p.priority, p.deadline,
-                        p.earliestStart, p.color)).toList(),
+                        p.earliestStart, p.color, p.excluded)).toList(),
                 tasks.stream().map(t -> new TaskDto(t.id, t.key, t.projectId, t.name,
                         demandsByTask.getOrDefault(t.id, List.of()),
-                        depsByTask.getOrDefault(t.id, List.of()), t.deadline, t.parallelPct)).toList());
+                        depsByTask.getOrDefault(t.id, List.of()), t.deadline, t.parallelPct, t.excluded)).toList());
     }
 
     @Transactional
@@ -221,7 +223,8 @@ public class ScenarioService {
 
     /**
      * The scenario. An alternative is first brought in line with its original: only its teams, their work on each task,
-     * its project priorities and dates, and its task deadlines are its own; the work itself is the original's.
+     * its project priorities and dates, its task deadlines and what it leaves out are its own; the work itself is the
+     * original's.
      */
     @Transactional
     public ScenarioDoc synced(UUID id) {
@@ -266,8 +269,9 @@ public class ScenarioService {
     }
 
     /**
-     * A new plan with the scenario's alternative as its inputs, so B becomes the base of the next round. B's latest plan
-     * comes along when it is still up to date, so the new plan opens planned. The scenario and its alternative stay.
+     * A new plan with the scenario's alternative as its inputs, so B becomes the base of the next round; what B leaves
+     * out isn't in it. B's latest plan comes along when it is still up to date, so the new plan opens planned. The
+     * scenario and its alternative stay.
      */
     @Transactional
     public ScenarioDoc copyAlternative(UUID id, String name) {
@@ -279,7 +283,7 @@ public class ScenarioService {
         ScenarioDoc b = synced(alt.id);
         Map<UUID, UUID> remap = new HashMap<>();
         String newName = name == null || name.isBlank() ? original.name() + " (B)" : name;
-        UUID copyId = insert(copyOf(b, newName, id, remap), id);
+        UUID copyId = insert(copyOf(inPlan(b), newName, id, remap), id);
         remap.put(alt.id, copyId);
 
         Scenario altNow = Scenario.findById(alt.id);
@@ -322,9 +326,9 @@ public class ScenarioService {
      * {@code alt} brought in line with {@code original}: which projects and tasks exist, their names, order, colours,
      * dependencies and parallel shares, and the plan's start date and default parallel share come from the original,
      * with {@code alt}'s ids where the key matches. When {@code keepOwn}, {@code alt} keeps its own teams, each task's
-     * demands on them (person-days, max people), each project's priority, deadline and "not before" date, and each
-     * task's deadline; a project or task new in the original brings the original's values (and its demands on teams
-     * the alternative still has). Otherwise everything is the original's.
+     * demands on them (person-days, max people), each project's priority, deadline and "not before" date, each task's
+     * deadline, and which projects and tasks it leaves out; a project or task new in the original brings the original's
+     * values (and its demands on teams the alternative still has). Otherwise everything is the original's.
      */
     static ScenarioDoc inLine(ScenarioDoc original, ScenarioDoc alt, boolean keepOwn) {
         Map<UUID, UUID> idOfKey = new HashMap<>();
@@ -354,7 +358,7 @@ public class ScenarioService {
         List<ProjectDto> projects = original.projects().stream().map(p -> {
             ProjectDto own = keepOwn ? altProject.getOrDefault(p.key(), p) : p;
             return new ProjectDto(remap.get(p.id()), p.key(), p.name(), own.priority(), own.deadline(),
-                    own.earliestStart(), p.color());
+                    own.earliestStart(), p.color(), keepOwn && own.excluded());
         }).toList();
         List<TaskDto> tasks = original.tasks().stream().map(t -> {
             TaskDto own = keepOwn ? altTask.get(t.key()) : null;
@@ -367,7 +371,7 @@ public class ScenarioService {
                             .toList();
             return new TaskDto(remap.get(t.id()), t.key(), remap.get(t.projectId()), t.name(), demands,
                     t.dependsOn().stream().map(remap::get).toList(), own != null ? own.deadline() : t.deadline(),
-                    t.parallelPct());
+                    t.parallelPct(), own != null && own.excluded());
         }).toList();
         return new ScenarioDoc(alt.id(), alt.name(), original.startDate(), original.parallelPct(), alt.parentId(),
                 alt.version(), alt.updatedAt(), groups, projects, tasks);
@@ -382,7 +386,7 @@ public class ScenarioService {
 
     private static List<TaskDto> sortedDeps(List<TaskDto> tasks) {
         return tasks.stream().map(t -> new TaskDto(t.id(), t.key(), t.projectId(), t.name(), t.demands(),
-                t.dependsOn().stream().sorted().toList(), t.deadline(), t.parallelPct())).toList();
+                t.dependsOn().stream().sorted().toList(), t.deadline(), t.parallelPct(), t.excluded())).toList();
     }
 
     /** {@code src} with new ids and the same keys. */
@@ -399,12 +403,51 @@ public class ScenarioService {
                 src.groups().stream().map(g -> new GroupDto(remap.get(g.id()), g.key(), g.name(), g.capacity()))
                         .toList(),
                 src.projects().stream().map(p -> new ProjectDto(remap.get(p.id()), p.key(), p.name(), p.priority(),
-                        p.deadline(), p.earliestStart(), p.color())).toList(),
+                        p.deadline(), p.earliestStart(), p.color(), p.excluded())).toList(),
                 src.tasks().stream().map(t -> new TaskDto(remap.get(t.id()), t.key(), remap.get(t.projectId()),
                         t.name(),
                         t.demands().stream().map(d -> new DemandDto(remap.get(d.groupId()), d.effort(),
                                 d.people())).toList(),
-                        t.dependsOn().stream().map(remap::get).toList(), t.deadline(), t.parallelPct())).toList());
+                        t.dependsOn().stream().map(remap::get).toList(), t.deadline(), t.parallelPct(),
+                        t.excluded())).toList());
+    }
+
+    /**
+     * What gets planned: {@code doc} without the projects and tasks it leaves out, the tasks of those projects, and every
+     * task that waits for a task left out, all the way down. A project whose tasks are all left out goes too.
+     */
+    static ScenarioDoc inPlan(ScenarioDoc doc) {
+        Set<UUID> outProjects = new HashSet<>();
+        list(doc.projects()).stream().filter(ProjectDto::excluded).forEach(p -> outProjects.add(p.id()));
+        Set<UUID> out = new HashSet<>();
+        list(doc.tasks()).stream().filter(t -> t.excluded() || outProjects.contains(t.projectId()))
+                .forEach(t -> out.add(t.id()));
+        for (boolean more = !out.isEmpty(); more; ) {
+            more = false;
+            for (TaskDto t : list(doc.tasks())) {
+                if (!out.contains(t.id()) && list(t.dependsOn()).stream().anyMatch(out::contains)) {
+                    out.add(t.id());
+                    more = true;
+                }
+            }
+        }
+        if (out.isEmpty() && outProjects.isEmpty()) {
+            return doc;
+        }
+        Set<UUID> hadTasks = new HashSet<>();
+        Set<UUID> keepsTasks = new HashSet<>();
+        for (TaskDto t : list(doc.tasks())) {
+            hadTasks.add(t.projectId());
+            if (!out.contains(t.id())) {
+                keepsTasks.add(t.projectId());
+            }
+        }
+        List<ProjectDto> projects = list(doc.projects()).stream()
+                .filter(p -> !outProjects.contains(p.id()) && (keepsTasks.contains(p.id()) || !hadTasks.contains(p.id())))
+                .toList();
+        List<TaskDto> tasks = list(doc.tasks()).stream().filter(t -> !out.contains(t.id())).toList();
+        return new ScenarioDoc(doc.id(), doc.name(), doc.startDate(), doc.parallelPct(), doc.parentId(), doc.version(),
+                doc.updatedAt(), doc.groups(), projects, tasks);
     }
 
     @Transactional
@@ -464,6 +507,7 @@ public class ScenarioService {
             e.deadline = p.deadline();
             e.earliestStart = p.earliestStart();
             e.color = p.color();
+            e.excluded = p.excluded();
             e.sortIndex = i++;
             e.persist();
         }
@@ -477,6 +521,7 @@ public class ScenarioService {
             e.name = t.name().trim();
             e.deadline = t.deadline();
             e.parallelPct = t.parallelPct();
+            e.excluded = t.excluded();
             e.sortIndex = i++;
             e.persist();
         }
@@ -510,13 +555,13 @@ public class ScenarioService {
         for (ProjectDto p : list(d.projects())) {
             UUID id = p.id() != null ? p.id() : UUID.randomUUID();
             projects.add(new ProjectDto(id, p.key() != null ? p.key() : id, p.name(), p.priority(), p.deadline(),
-                    p.earliestStart(), p.color()));
+                    p.earliestStart(), p.color(), p.excluded()));
         }
         List<TaskDto> tasks = new ArrayList<>();
         for (TaskDto t : list(d.tasks())) {
             UUID id = t.id() != null ? t.id() : UUID.randomUUID();
             tasks.add(new TaskDto(id, t.key() != null ? t.key() : id, t.projectId(), t.name(), list(t.demands()),
-                    list(t.dependsOn()).stream().distinct().toList(), t.deadline(), t.parallelPct()));
+                    list(t.dependsOn()).stream().distinct().toList(), t.deadline(), t.parallelPct(), t.excluded()));
         }
         int parallel = d.parallelPct() != null ? d.parallelPct() : DEFAULT_PARALLEL_PCT;
         return new ScenarioDoc(d.id(), d.name(), d.startDate(), parallel, d.parentId(), d.version(), d.updatedAt(),

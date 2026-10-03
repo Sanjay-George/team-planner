@@ -1,16 +1,22 @@
 // Mirrors backend Dtos.java
 
 export interface Group { id: string; key: string; name: string; capacity: number }
+/** {@code excluded}: B leaves the project out, with all its tasks. */
 export interface Project {
   id: string; key: string; name: string; priority: number
   deadline: string | null; earliestStart: string | null; color: string | null
+  excluded?: boolean
 }
 /** {@code effort}: person-days for one person alone; {@code people}: the most people of the team on it at once, whole. */
 export interface Demand { groupId: string; effort: number; people: number }
-/** {@code parallelPct}: how much of the work can be split between people, in percent; null = the scenario default. */
+/**
+ * {@code parallelPct}: how much of the work can be split between people, in percent; null = the scenario default.
+ * {@code excluded}: B leaves the task out, and with it every task that waits for it.
+ */
 export interface Task {
   id: string; key: string; projectId: string; name: string
   demands: Demand[]; dependsOn: string[]; deadline: string | null; parallelPct: number | null
+  excluded?: boolean
 }
 export interface ScenarioDoc {
   id: string; name: string; startDate: string; parallelPct: number; parentId: string | null

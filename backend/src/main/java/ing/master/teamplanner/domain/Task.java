@@ -24,6 +24,8 @@ public class Task extends PanacheEntityBase {
     /** Share of the work that can be split between people, in percent; null = the scenario's default. */
     @Column(name = "parallel_pct")
     public Integer parallelPct;
+    /** Left out of the plan (B only). */
+    public boolean excluded;
     @Column(name = "sort_index")
     public int sortIndex;
 }

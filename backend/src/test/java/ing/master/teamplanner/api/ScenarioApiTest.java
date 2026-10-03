@@ -10,9 +10,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.http.ContentType;
@@ -253,6 +255,73 @@ class ScenarioApiTest {
                 .getMap("")).put("/api/scenarios/" + altId).then().statusCode(200);
         String second = given().contentType(ContentType.JSON).body("{}").post("/api/scenarios/" + id + "/alternative/copy").then().statusCode(200).extract().path("id");
         assertEquals(List.of(), given().get("/api/scenarios/" + second + "/runs").then().extract().jsonPath().getList("id"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void alternativeLeavesOutTasksAndWhatWaitsForThem() throws InterruptedException {
+        JsonPath src = sample();
+        String id = src.getString("id");
+        JsonPath alt = given().post("/api/scenarios/" + id + "/alternative").then().statusCode(200).extract().jsonPath();
+        String altId = alt.getString("id");
+
+        // B leaves out the first task, which everything else in its chain waits for, and the last project.
+        Map<String, Object> b = alt.getMap("");
+        List<Map<String, Object>> tasks = (List<Map<String, Object>>) b.get("tasks");
+        List<Map<String, Object>> projects = (List<Map<String, Object>>) b.get("projects");
+        tasks.get(0).put("excluded", true);
+        projects.get(3).put("excluded", true);
+        given().contentType(ContentType.JSON).body(b).put("/api/scenarios/" + altId).then().statusCode(200);
+
+        // A changes a name: B keeps what it leaves out.
+        Map<String, Object> a = src.getMap("");
+        ((List<Map<String, Object>>) a.get("tasks")).get(0).put("name", "Changed in A");
+        given().contentType(ContentType.JSON).body(a).put("/api/scenarios/" + id).then().statusCode(200);
+        JsonPath synced = given().get("/api/scenarios/" + id + "/alternative").then().statusCode(200).extract().jsonPath();
+        assertTrue(synced.getBoolean("tasks[0].excluded"));
+        assertTrue(synced.getBoolean("projects[3].excluded"));
+        assertFalse(given().get("/api/scenarios/" + id).then().extract().jsonPath().getList("tasks.excluded")
+                .contains(true));
+
+        // Waiting for a task left out leaves a task out too, all the way down.
+        Map<String, List<String>> waitsFor = new HashMap<>();
+        for (Map<String, Object> t : (List<Map<String, Object>>) synced.get("tasks")) {
+            waitsFor.put((String) t.get("id"), (List<String>) t.get("dependsOn"));
+        }
+        String lastProject = synced.getString("projects[3].id");
+        Set<String> out = new HashSet<>();
+        for (Map<String, Object> t : (List<Map<String, Object>>) synced.get("tasks")) {
+            if (Boolean.TRUE.equals(t.get("excluded")) || lastProject.equals(t.get("projectId"))) {
+                out.add((String) t.get("id"));
+            }
+        }
+        for (boolean more = true; more; ) {
+            more = false;
+            for (var e : waitsFor.entrySet()) {
+                if (!out.contains(e.getKey()) && e.getValue().stream().anyMatch(out::contains)) {
+                    out.add(e.getKey());
+                    more = true;
+                }
+            }
+        }
+        assertTrue(out.size() > 1 + synced.getList("tasks.findAll { it.projectId == '" + lastProject + "' }").size(),
+                "the first task holds up others");
+
+        JsonPath run = solved(altId, null);
+        assertEquals("DONE", run.getString("run.status"));
+        List<String> planned = run.getList("result.tasks.taskId");
+        assertEquals(synced.getList("tasks").size() - out.size(), planned.size());
+        assertTrue(planned.stream().noneMatch(out::contains));
+        assertFalse(run.getList("result.projects.projectId").contains(lastProject));
+
+        // Saved as a new plan, B's left-out work isn't in it.
+        JsonPath copy = given().contentType(ContentType.JSON).body("{}").post("/api/scenarios/" + id + "/alternative/copy")
+                .then().statusCode(200).extract().jsonPath();
+        assertEquals(planned.size(), copy.getList("tasks").size());
+        assertFalse(copy.getList("projects.key").contains(synced.getString("projects[3].key")));
+        assertFalse(copy.getList("tasks.excluded").contains(true));
+        JsonPath copyRuns = given().get("/api/scenarios/" + copy.getString("id") + "/runs").then().extract().jsonPath();
+        assertEquals(List.of("DONE"), copyRuns.getList("status"));
     }
 
     @Test

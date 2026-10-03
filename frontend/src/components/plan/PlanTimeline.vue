@@ -48,7 +48,7 @@ function stored<T>(key: string, fallback: T, valid: (v: unknown) => boolean): Re
 type View = 'project' | 'team'
 type Layout = 'paired' | 'overlay'
 const view = stored<View>('view', 'project', v => v === 'project' || v === 'team')
-const layout = stored<Layout>('layout', 'paired', v => v === 'paired' || v === 'overlay')
+const layout = stored<Layout>('layout', 'overlay', v => v === 'paired' || v === 'overlay')
 const labelW = stored('label-width', 300, v => typeof v === 'number' && v >= 200 && v <= 640)
 const footerOpen = stored('footer-open', true, v => typeof v === 'boolean')
 const onlyMoved = ref(false)
@@ -59,7 +59,7 @@ const viewOptions = [
   { label: 'By project', value: 'project', icon: 'pi pi-folder' },
   { label: 'By team', value: 'team', icon: 'pi pi-users' },
 ]
-const layoutOptions = [{ label: 'Paired', value: 'paired' }, { label: 'Overlay', value: 'overlay' }]
+const layoutOptions = [ { label: 'Overlay', value: 'overlay' }, { label: 'Paired', value: 'paired' }]
 
 // ---- Sides: A alone, or A and B ----
 
@@ -96,6 +96,8 @@ const sides = computed<Side[]>(() => [
 const A = computed(() => sides.value[0])
 const cmp = computed(() => sides.value.length > 1)
 const paired = computed(() => !cmp.value || layout.value === 'paired')
+/** Compare: B leaves the task or project out, so B's plan doesn't have it. */
+const outOfB = (row: Row) => cmp.value && (row.kind === 'project' ? !row.sides[1] : row.kind === 'task' && !row.tasks[1])
 /** Bars are this tall: thinner when two share a team's lane. */
 const LH = computed(() => (cmp.value ? 11 : 12))
 const TEAM_CH = computed(() => (cmp.value ? 56 : 88))
@@ -626,13 +628,14 @@ function gapTip(e: MouseEvent, t: TaskResult, groupId: string, gap: Gap): Tip {
 
 /** Compare: dates, then each team's people and days waited, for A and B. */
 function compareTaskTip(e: MouseEvent, row: Extract<Row, { kind: 'task' }>): Tip {
-  const dates = (t: TaskResult | null) => (t?.start && t.end ? `${short(t.start)} – ${short(t.end)}` : t ? "can't be planned" : '—')
+  const dates = (t: TaskResult | null) => (t?.start && t.end ? `${short(t.start)} – ${short(t.end)}` : t ? "can't be planned" : 'not in B')
   const table = [{ label: 'Dates', cells: row.tasks.map(dates) }]
   for (const team of row.teams) {
     table.push({
       label: team.name,
       cells: team.subs.map((s, si) => {
         if (!s) return `not in ${si ? 'B' : 'A'}`
+        if (!row.tasks[si]) return '—'
         if (!s.segs.length) return '—'
         const most = Math.max(...s.segs.map(x => x.people))
         const waited = s.gaps.reduce((n, g) => n + g.toDay - g.fromDay + 1, 0)
@@ -658,7 +661,7 @@ function projectTip(e: MouseEvent, row: Extract<Row, { kind: 'project' }>): Tip 
     }
     return { x: e.clientX, y: e.clientY, title: a?.name ?? '', color: row.color, lines }
   }
-  const cells = (f: (p: ProjectResult) => string) => [a, b].map(p => (p ? f(p) : '—'))
+  const cells = (f: (p: ProjectResult) => string) => [a, b].map(p => (p ? f(p) : 'not in B'))
   return {
     x: e.clientX, y: e.clientY, title: a?.name ?? b?.name ?? '', color: row.color, change: row.change,
     table: [
@@ -1264,7 +1267,8 @@ defineExpose({ showLoad })
                 </button>
                 <span class="dot" :style="{ background: row.color }" />
                 <span class="name hit" @click="pick(row.id)">{{ row.sides[0]?.name }}</span>
-                <ChangeTag v-if="cmp" :days="row.change" hide-same />
+                <span v-if="outOfB(row)" class="ui-tag same">not in B</span>
+                <ChangeTag v-else-if="cmp" :days="row.change" hide-same />
                 <span class="meta">
                   <template v-if="cmp && row.sides[1] && row.sides[1].priority !== row.sides[0]?.priority">
                     P{{ row.sides[0]?.priority }} → <b class="prio-b">P{{ row.sides[1].priority }}</b>
@@ -1303,8 +1307,9 @@ defineExpose({ showLoad })
                 <i v-if="markOf(row)" class="pi dep-mark" :class="markOf(row) === 'before' ? 'pi-arrow-left' : 'pi-arrow-right'"
                    :title="markTitle(markOf(row)!)" />
                 <span class="head">
-                  <span class="name" :class="{ bad: row.tasks.some(t => t && !t.finished) }">{{ row.tasks[0]?.name }}</span>
-                  <ChangeTag v-if="cmp" :days="row.change" hide-same />
+                  <span class="name" :class="{ bad: row.tasks.some(t => t && !t.finished), out: outOfB(row) }">{{ row.tasks[0]?.name }}</span>
+                  <span v-if="outOfB(row)" class="ui-tag same">not in B</span>
+                  <ChangeTag v-else-if="cmp" :days="row.change" hide-same />
                 </span>
                 <template v-if="paired">
                   <template v-for="(team, ti) in row.teams" :key="team.key">
@@ -1646,6 +1651,7 @@ defineExpose({ showLoad })
 }
 .tl-label .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-label .name.bad { color: var(--bad); }
+.tl-label .name.out { color: var(--p-text-muted-color); text-decoration: line-through; }
 .tl-label .meta { margin-left: auto; color: var(--p-text-muted-color); font-size: 0.72rem; font-weight: 400; white-space: nowrap; }
 .prio-b { color: var(--side-b-ink); }
 .tl-label-group { font-weight: 600; background: var(--p-content-hover-background); }

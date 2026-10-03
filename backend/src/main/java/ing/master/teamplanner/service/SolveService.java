@@ -76,7 +76,7 @@ public class SolveService {
             run.persist();
         });
 
-        if (snapshot.tasks().isEmpty()) {
+        if (built.doc().tasks().isEmpty()) {
             finish(runId, built, new int[0]);
             return runId;
         }

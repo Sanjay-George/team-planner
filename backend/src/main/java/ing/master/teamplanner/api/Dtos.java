@@ -24,13 +24,17 @@ public final class Dtos {
     public record GroupDto(UUID id, UUID key, String name, BigDecimal capacity) {
     }
 
+    /** {@code excluded}: B leaves the project out, with all its tasks. */
     public record ProjectDto(UUID id, UUID key, String name, int priority, LocalDate deadline,
-                             LocalDate earliestStart, String color) {
+                             LocalDate earliestStart, String color, boolean excluded) {
     }
 
-    /** {@code parallelPct}: share of the work that can be split between people, in percent (null = default). */
+    /**
+     * {@code parallelPct}: share of the work that can be split between people, in percent (null = default);
+     * {@code excluded}: B leaves the task out, and with it every task that waits for it.
+     */
     public record TaskDto(UUID id, UUID key, UUID projectId, String name, List<DemandDto> demands,
-                          List<UUID> dependsOn, LocalDate deadline, Integer parallelPct) {
+                          List<UUID> dependsOn, LocalDate deadline, Integer parallelPct, boolean excluded) {
     }
 
     /** {@code effort}: person-days for one person doing it alone; {@code people}: the most people at once, whole. */

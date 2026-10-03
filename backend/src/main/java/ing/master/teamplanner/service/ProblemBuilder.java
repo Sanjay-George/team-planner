@@ -36,7 +36,9 @@ public final class ProblemBuilder {
     private ProblemBuilder() {
     }
 
-    public static Built build(ScenarioDoc doc, List<UUID> warmStartTaskKeys) {
+    /** Plans {@code doc} without what it leaves out; the result's tasks and projects are the ones left. */
+    public static Built build(ScenarioDoc full, List<UUID> warmStartTaskKeys) {
+        ScenarioDoc doc = ScenarioService.inPlan(full);
         WorkCalendar cal = new WorkCalendar(doc.startDate());
         List<GroupDto> groups = doc.groups();
         List<ProjectDto> projects = doc.projects();

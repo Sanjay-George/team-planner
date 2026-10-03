@@ -84,7 +84,7 @@ final class SampleData {
 
         UUID project(String name, int priority, LocalDate deadline, LocalDate earliestStart, String color) {
             UUID id = UUID.randomUUID();
-            projects.add(new ProjectDto(id, id, name, priority, deadline, earliestStart, color));
+            projects.add(new ProjectDto(id, id, name, priority, deadline, earliestStart, color, false));
             return id;
         }
 
@@ -99,7 +99,7 @@ final class SampleData {
         UUID task(UUID project, String name, LocalDate deadline, Integer parallelPct, List<UUID> dependsOn,
                   DemandDto... demands) {
             UUID id = UUID.randomUUID();
-            tasks.add(new TaskDto(id, id, project, name, List.of(demands), dependsOn, deadline, parallelPct));
+            tasks.add(new TaskDto(id, id, project, name, List.of(demands), dependsOn, deadline, parallelPct, false));
             return id;
         }
     }

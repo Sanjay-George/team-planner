@@ -86,7 +86,8 @@ flowchart TD
 | Input layout | Lists on top + tasks full width · side column · chips | **Teams beside Projects on top, Tasks full width** — keeps spreadsheet editing everywhere and gives tasks the width they need for team columns |
 | Compare timeline | Paired lanes · overlay · two stacked panes (today) | **Paired lanes, with Overlay as a switch** — keeps all the information in one scroll |
 | Home | Cards with a mini timeline · table | **Cards** — suits a handful to a few dozen plans |
-| What B may change | Resources only (today) · plus project fields · everything | **Teams, person-days, max people, project priority, project deadline, not-before, task deadline** — projects and tasks themselves stay fixed (no add, remove, rename, reorder, or "waits for" changes) |
+| What B may change | Resources only (today) · plus project fields · everything | **Teams, person-days, max people, project priority, project deadline, not-before, task deadline, and leaving projects and tasks out** — projects and tasks themselves stay fixed (no add, remove, rename, reorder, or "waits for" changes) |
+| Leaving work out of B (user, 2026-10-03) | Remove in B · switch off in B | **Switch off ("In B" box)** — shows what fits without it, for example in a quarter with a small team. A task out takes every task that waits for it along, all the way down; a project out takes its tasks. B saved as a new plan doesn't have what B leaves out |
 | Plan start date, default parallel share, task parallel share in B | Editable · locked to A | **Locked to A** — B is about who does the work and what goes first, not about the work itself |
 | "Make B the base" | Yes · no | **No** — user decision |
 | Jump to Plan when planning starts | On start · on finish · no | **On start** — the user watches the plan improve; the Plan step shows "Planning…" until the first result arrives. Invalid inputs keep the user on Input |
@@ -220,6 +221,7 @@ flowchart LR
 | Project priority, deadline, not-before (`earliestStart`) | A's | **B's own**, matched by project key |
 | Task deadline | A's | **B's own**, matched by task key |
 | Projects and tasks (existence, name, order, colour, `dependsOn`, task `parallelPct`) | A's | A's |
+| Project and task `excluded` (left out of B) | — | **B's own**, matched by key (`V6__left_out.sql`) |
 | Plan `startDate`, `parallelPct` | A's | A's |
 
 - **A project or task new in A** — it enters B with A's values (as new tasks bring their demands today).
@@ -316,7 +318,8 @@ Each step leaves the app working. The user checks it in the browser before the n
 | Left sidebar | Out | The user will rework it separately |
 | "Make B the base" | Out | User decision |
 | More than one alternative (B, C, …) | Out | A/B only. YAGNI. |
-| Adding, removing or renaming projects or tasks in B | Out | Tasks and projects are the fixed reference between A and B |
+| Adding, removing or renaming projects or tasks in B | Out | Tasks and projects are the fixed reference between A and B; B can leave them out instead |
+| Suggesting what to leave out | Out | User decision: people try it themselves |
 | Plan start date and parallel shares in B | Out | Locked to A by decision |
 | Compare details drawer | Out | Replaced by the tooltip and project chart |
 | Overview strip | Out | Replaced by Projects only and per-project collapse |

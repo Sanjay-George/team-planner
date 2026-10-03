@@ -1,4 +1,5 @@
-export type CellType = 'text' | 'number' | 'select' | 'date' | 'color' | 'custom'
+/** 'check': a box that Space, Enter or a click ticks and unticks. */
+export type CellType = 'text' | 'number' | 'select' | 'date' | 'color' | 'check' | 'custom'
 
 export interface GridOption {
   label: string
@@ -27,6 +28,8 @@ export interface GridRow {
   label?: string
   color?: string | null
   meta?: string
+  /** Switched off, such as a task B leaves out: shown faded. */
+  off?: boolean
 }
 
 export interface GridApi {

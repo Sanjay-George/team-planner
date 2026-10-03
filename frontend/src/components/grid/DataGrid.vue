@@ -105,6 +105,19 @@ const groupHeaders = computed(() => {
 })
 const hasGroups = computed(() => props.columns.some(c => c.group))
 
+/** Sticky columns stick side by side: each one's left edge is the width of the sticky columns before it. */
+const stickyLeft = computed(() => {
+  const out = new Map<string, number>()
+  let left = 0
+  for (const c of props.columns) {
+    if (!c.sticky) continue
+    out.set(c.key, left)
+    left += c.width ?? 0
+  }
+  return out
+})
+const stickyStyle = (col?: GridColumn) => (col?.sticky ? { left: `${stickyLeft.value.get(col.key)}px` } : undefined)
+
 function isReadonly(row: GridRow, col: GridColumn, ci: number) {
   if (row.kind === 'new') return ci !== 0
   return props.readonly?.(row, col) ?? false
@@ -121,6 +134,7 @@ function cellClass(row: GridRow, ci: number) {
     'dg-error': row.kind !== 'new' && !!props.error?.(row, col),
     'dg-changed': row.kind === 'data' && !!props.changed?.(row, col),
     'dg-num': col.type === 'number',
+    'dg-center': col.type === 'check',
     'dg-sticky': col.sticky,
     'dg-has-grip': ci === 0 && !!props.move,
   }
@@ -139,8 +153,13 @@ function display(row: GridRow, col: GridColumn): string {
     case 'number': return formatNumber(v as number | null)
     case 'date': return formatDate(v as string | null)
     case 'select': return col.options?.find(o => o.value === v)?.label ?? ''
+    case 'check': return v ? 'TRUE' : 'FALSE'
     default: return v == null ? '' : String(v)
   }
+}
+
+function toggle(row: GridRow, col: GridColumn) {
+  props.set(row, col, !props.get(row, col))
 }
 
 function clipboardText(row: GridRow, col: GridColumn): string {
@@ -209,6 +228,10 @@ function startEdit(typed?: string) {
   const el = cellEl(row.id, col.key)
   if (col.type === 'custom') {
     if (el) emit('editCustom', row, col, el)
+    return
+  }
+  if (col.type === 'check') {
+    toggle(row, col)
     return
   }
   if (col.type === 'select') {
@@ -333,7 +356,7 @@ function cellsInRect(fn: (row: GridRow, col: GridColumn, ci: number) => void) {
 
 function clearRect() {
   cellsInRect((row, col, ci) => {
-    if (!isReadonly(row, col, ci) && col.type !== 'select' && props.get(row, col) != null) props.set(row, col, null)
+    if (!isReadonly(row, col, ci) && col.type !== 'select' && col.type !== 'check' && props.get(row, col) != null) props.set(row, col, null)
   })
 }
 
@@ -390,6 +413,10 @@ function parseFor(col: GridColumn, text: string): unknown {
     case 'color': {
       const m = /^#?([0-9a-f]{6})$/i.exec(text.trim())
       return m ? `#${m[1].toLowerCase()}` : undefined
+    }
+    case 'check': {
+      const t = text.trim().toLowerCase()
+      return ['true', 'yes', 'x', '1'].includes(t) ? true : ['false', 'no', '0'].includes(t) ? false : undefined
     }
     case 'custom': return undefined
     default: return text.trim()
@@ -690,7 +717,8 @@ defineExpose<GridApi>({
       <thead>
         <tr>
           <th v-for="(h, i) in groupHeaders" :key="i" :colspan="h.span" :rowspan="h.col && hasGroups ? 2 : 1"
-              :class="{ 'dg-group': !h.col, 'dg-sticky': h.col?.sticky, 'dg-num': h.col?.type === 'number' }">
+              :class="{ 'dg-group': !h.col, 'dg-sticky': h.col?.sticky, 'dg-num': h.col?.type === 'number', 'dg-center': h.col?.type === 'check' }"
+              :style="stickyStyle(h.col)">
             {{ h.label }}
             <i v-if="h.col?.help" v-tooltip.top="h.col.help" class="pi pi-question-circle dg-help" />
           </th>
@@ -719,15 +747,16 @@ defineExpose<GridApi>({
           </tr>
           <tr v-else :class="{
                 'dg-new-row': row.kind === 'new',
+                'dg-off': row.off,
                 'dg-dragging': dragRows?.some(r => r.id === row.id),
                 'dg-drop-before': dropHint?.rowId === row.id && dropHint.pos === 'before',
                 'dg-drop-after': dropHint?.rowId === row.id && dropHint.pos === 'after',
               }"
               @dragover="onDragOver($event, row)" @drop="onDrop($event, row)" @contextmenu.prevent="openContextMenu($event, row)">
             <td v-for="(c, ci) in columns" :key="c.key" :data-row="row.id" :data-col="c.key"
-                :class="cellClass(row, ci)" :title="row.kind === 'new' ? undefined : error?.(row, c) ?? tipOf(row, c)"
-                @mousedown="onMouseDown($event, row, ci)" @mouseenter="onMouseEnter(row, ci)" @dblclick="startEdit()">
-              <span v-if="ci === 0 && move && row.kind === 'data'" class="dg-grip" draggable="true" title="Drag to move"
+                :class="cellClass(row, ci)" :style="stickyStyle(c)" :title="row.kind === 'new' ? undefined : error?.(row, c) ?? tipOf(row, c)"
+                @mousedown="onMouseDown($event, row, ci)" @mouseenter="onMouseEnter(row, ci)" @dblclick="c.type !== 'check' && startEdit()">
+              <span v-if="ci === 0 && props.move && row.kind === 'data'" class="dg-grip" draggable="true" title="Drag to move"
                     @mousedown.stop @dragstart="onDragStart($event, row)" @dragend="onDragEnd">
                 <i class="pi pi-bars" />
               </span>
@@ -743,6 +772,10 @@ defineExpose<GridApi>({
               <template v-else-if="c.type === 'custom'">
                 <slot :name="`cell-${c.key}`" :row="row" :value="get(row, c)" />
               </template>
+              <span v-else-if="c.type === 'check'" class="dg-check" :class="{ on: !!get(row, c) }" role="checkbox"
+                    :aria-checked="!!get(row, c)" @click="!isReadonly(row, c, ci) && toggle(row, c)">
+                <i v-if="get(row, c)" class="pi pi-check" />
+              </span>
               <span v-else-if="c.type === 'color'" class="dg-color">
                 <span class="dg-swatch" :style="{ background: (get(row, c) as string) || 'transparent' }" />
               </span>
@@ -822,9 +855,11 @@ th.dg-sub { font-weight: 500; }
 .dg-help { font-size: 0.75rem; margin-left: 4px; opacity: 0.7; cursor: help; }
 .dg-num { text-align: right; }
 td { position: relative; cursor: cell; user-select: none; }
-td.dg-sticky, th.dg-sticky { position: sticky; left: 0; z-index: 1; background: var(--p-content-background); }
+td.dg-sticky, th.dg-sticky { position: sticky; z-index: 1; background: var(--p-content-background); }
+.dg-center { text-align: center; }
 thead th.dg-sticky { z-index: 3; background: var(--p-content-hover-background); }
-td.dg-readonly { background: color-mix(in srgb, var(--p-content-hover-background) 60%, transparent); color: var(--p-text-muted-color); }
+/* Opaque, so cells scrolling under a sticky column don't show through. */
+td.dg-readonly { background: color-mix(in srgb, var(--p-content-hover-background) 60%, var(--p-content-background)); color: var(--p-text-muted-color); }
 td.dg-selected { background: color-mix(in srgb, var(--p-primary-color) 12%, var(--p-content-background)); }
 td.dg-active { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--p-primary-color) 45%, transparent); }
 .dg:focus-within td.dg-active { box-shadow: inset 0 0 0 2px var(--p-primary-color); }
@@ -874,6 +909,23 @@ td.dg-active.dg-error { box-shadow: inset 0 0 0 2px var(--bad); }
 .dg-new .pi { font-size: 0.75rem; }
 .dg-new-row td { cursor: text; }
 .dg-new-row td.dg-readonly { background: transparent; }
+.dg-check {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+  border: 1px solid var(--p-form-field-border-color);
+  border-radius: 4px;
+  background: var(--p-content-background);
+  cursor: pointer;
+}
+.dg-check.on { border-color: var(--p-primary-color); background: var(--p-primary-color); color: var(--p-primary-contrast-color); }
+.dg-check .pi { font-size: 0.65rem; font-weight: 700; }
+td.dg-readonly .dg-check { cursor: default; opacity: 0.5; }
+tr.dg-off td:not(.dg-center) { color: var(--p-text-muted-color); }
+tr.dg-off td:not(.dg-center) > * { opacity: 0.6; }
+tr.dg-off td.dg-center + td .dg-text { text-decoration: line-through; }
 .dg-swatch { display: inline-block; width: 18px; height: 18px; border-radius: 4px; vertical-align: middle; border: 1px solid var(--p-content-border-color); }
 .dg-empty { color: var(--p-text-muted-color); opacity: 0.7; }
 .dg-select { display: flex; justify-content: space-between; align-items: center; }
