@@ -58,8 +58,8 @@ public class SolveService {
     }
 
     public UUID solve(UUID scenarioId, SolveRequest request) {
-        ScenarioDoc snapshot = scenarios.get(scenarioId);
-        // Warm starts match tasks by key, so a what-if can start from its original's plan.
+        ScenarioDoc snapshot = scenarios.synced(scenarioId);
+        // Warm starts match tasks by key, so an alternative can start from its original's plan.
         List<UUID> warm = request != null && request.warmStartRunId() != null
                 ? taskOrderOf(request.warmStartRunId())
                 : null;

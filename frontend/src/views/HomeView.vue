@@ -8,10 +8,10 @@ const list = useScenarioList()
 const router = useRouter()
 const busy = ref(false)
 
-async function start(action: () => Promise<string>, query?: Record<string, string>) {
+async function start() {
   busy.value = true
   try {
-    await router.push({ path: `/scenarios/${await action()}`, query })
+    await router.push({ path: `/scenarios/${await list.create()}`, query: { new: '1' } })
   } finally {
     busy.value = false
   }
@@ -20,7 +20,7 @@ async function start(action: () => Promise<string>, query?: Record<string, strin
 const steps = [
   { icon: 'pi pi-users', title: 'Teams', text: 'List your teams and how many people each has.' },
   { icon: 'pi pi-list', title: 'Projects and tasks', text: 'Add projects by priority, and for each task the people-days per team.' },
-  { icon: 'pi pi-calendar', title: 'Plan', text: 'Get realistic finish dates, with priority-1 projects planned first.' },
+  { icon: 'pi pi-calendar', title: 'Timeline', text: 'Get realistic finish dates, with priority-1 projects planned first.' },
 ]
 </script>
 
@@ -39,11 +39,9 @@ const steps = [
       </div>
     </div>
     <div class="cta">
-      <Button label="Start with the sample" icon="pi pi-sparkles" :loading="busy" @click="start(list.createSample)" />
-      <Button label="Empty scenario" icon="pi pi-plus" severity="secondary" outlined :disabled="busy"
-              @click="start(list.create, { new: '1' })" />
+      <Button label="New plan" icon="pi pi-plus" :loading="busy" @click="start" />
     </div>
-    <p v-if="list.items.length" class="hint">Or pick a scenario on the left.</p>
+    <p v-if="list.items.length" class="hint">Or pick a plan on the left.</p>
   </div>
 </template>
 

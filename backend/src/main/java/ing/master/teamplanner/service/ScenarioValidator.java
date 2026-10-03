@@ -24,10 +24,10 @@ public final class ScenarioValidator {
     public static List<String> validate(ScenarioDoc doc) {
         List<String> errors = new ArrayList<>();
         if (blank(doc.name())) {
-            errors.add("Scenario needs a name.");
+            errors.add("The plan needs a name.");
         }
         if (doc.startDate() == null) {
-            errors.add("Scenario needs a start date.");
+            errors.add("The plan needs a start date.");
         }
         if (doc.parallelPct() != null && !percent(doc.parallelPct())) {
             errors.add("The default parallel share must be between 0 and 100%.");
@@ -92,12 +92,9 @@ public final class ScenarioValidator {
                 if (d.effort() == null || d.effort().signum() < 0 || !twoDecimals(d.effort())) {
                     errors.add(gl + ": person-days must be 0 or more, with at most 2 decimals.");
                 }
+                // More than the team size is fine: a task gets at most the people who are free.
                 if (d.people() == null || d.people().signum() <= 0 || !whole(d.people())) {
                     errors.add(gl + ": max people must be 1 or more whole people.");
-                } else if (g.capacity() != null && d.people().compareTo(g.capacity()) > 0) {
-                    errors.add(gl + ": max people (" + d.people().stripTrailingZeros().toPlainString()
-                            + ") is more than the team size (" + g.capacity().stripTrailingZeros().toPlainString()
-                            + ").");
                 }
             }
             for (UUID dep : list(t.dependsOn())) {

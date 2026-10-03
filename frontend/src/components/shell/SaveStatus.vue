@@ -26,7 +26,7 @@ async function reload() {
       <Button label="Retry" size="small" text @click="store.retry()" />
     </template>
     <template v-else>
-      <i class="pi pi-exclamation-circle" /> Someone else saved this scenario in the meantime.
+      <i class="pi pi-exclamation-circle" /> Someone else saved this in the meantime.
       <Button label="Reload" size="small" text @click="reload" />
     </template>
   </span>

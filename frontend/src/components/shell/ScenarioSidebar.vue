@@ -16,7 +16,7 @@ const confirm = useConfirm()
 const colorMode = useColorMode()
 const busy = ref(false)
 
-// Collapsed to a narrow rail of icons and scenario initials; remembered per browser.
+// Collapsed to a narrow rail of icons and plan initials; remembered per browser.
 const COLLAPSED_KEY = 'team-planner.sidebar-collapsed'
 function readCollapsed() {
   try { return localStorage.getItem(COLLAPSED_KEY) === '1' } catch { return false }
@@ -58,8 +58,8 @@ function openMenu(e: Event, s: ScenarioSummary) {
 
 function askDelete(s: ScenarioSummary) {
   confirm.require({
-    header: 'Delete scenario',
-    message: `Delete "${s.name}" and all its plans? This can't be undone.`,
+    header: 'Delete plan',
+    message: `Delete "${s.name}"? This can't be undone.`,
     icon: 'pi pi-exclamation-triangle',
     rejectProps: { label: 'Cancel', severity: 'secondary', outlined: true },
     acceptProps: { label: 'Delete', severity: 'danger' },
@@ -95,12 +95,12 @@ function nextMode() {
             size="small" severity="secondary" class="expand" aria-label="Expand the sidebar" @click="collapsed = false" />
 
     <div class="actions">
-      <Button v-tooltip.right="collapsed ? 'New scenario' : undefined" :label="collapsed ? undefined : 'New scenario'"
-              icon="pi pi-plus" size="small" :loading="busy" aria-label="New scenario"
+      <Button v-tooltip.right="collapsed ? 'New plan' : undefined" :label="collapsed ? undefined : 'New plan'"
+              icon="pi pi-plus" size="small" :loading="busy" aria-label="New plan"
               @click="run(list.create, { new: '1' })" />
     </div>
 
-    <div v-if="!collapsed" class="section-label">Scenarios</div>
+    <div v-if="!collapsed" class="section-label">Plans</div>
     <nav class="list">
       <div v-for="s in list.items" :key="s.id" class="item" :class="{ active: s.id === activeId }">
         <router-link v-tooltip.right="collapsed ? s.name : undefined" :to="`/scenarios/${s.id}`" class="item-link"
@@ -115,13 +115,10 @@ function nextMode() {
           </template>
         </router-link>
         <Button v-if="!collapsed" icon="pi pi-ellipsis-h" text rounded size="small" class="item-menu"
-                aria-label="Scenario actions" @click="openMenu($event, s)" />
+                aria-label="Plan actions" @click="openMenu($event, s)" />
       </div>
-      <p v-if="list.loaded && !list.items.length && !collapsed" class="none">No scenarios yet.</p>
+      <p v-if="list.loaded && !list.items.length && !collapsed" class="none">No plans yet.</p>
     </nav>
-    <Button v-tooltip.right="collapsed ? 'Add sample scenario' : undefined" :label="collapsed ? undefined : 'Add sample scenario'"
-            icon="pi pi-sparkles" text size="small" class="sample" :disabled="busy" aria-label="Add sample scenario"
-            @click="run(list.createSample)" />
 
     <div class="footer">
       <Button v-if="collapsed" v-tooltip.right="`${currentMode.label} (click to change)`" :icon="currentMode.icon" text rounded
@@ -193,7 +190,6 @@ function nextMode() {
 .item-menu { opacity: 0; margin-right: 4px; }
 .item:hover .item-menu, .item.active .item-menu, .item-menu:focus-visible { opacity: 1; }
 .none { padding: 0 8px; color: var(--p-text-muted-color); font-size: 0.9rem; }
-.sample { align-self: flex-start; margin: 8px 0; }
 .footer { padding: 12px 8px 0; border-top: 1px solid var(--p-content-border-color); }
 .collapsed .brand-row { padding-bottom: 4px; }
 .collapsed .brand { padding: 4px 0; }
@@ -201,7 +197,6 @@ function nextMode() {
 .collapsed .actions { padding: 0 0 12px; }
 .collapsed .list { width: 100%; align-items: center; gap: 4px; }
 .collapsed .item-link { padding: 4px; display: grid; place-items: center; }
-.collapsed .sample { align-self: center; }
 .collapsed .footer { padding: 12px 0 0; width: 100%; display: flex; justify-content: center; }
 .initials {
   display: grid;

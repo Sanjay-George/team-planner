@@ -6,7 +6,7 @@ import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
 import SelectButton from 'primevue/selectbutton'
 import type { AllocSegment, Group, GroupLoad, PlanResult, ProjectResult, ScenarioDoc, TaskResult } from '../../api'
-import { DEFAULT_PARALLEL_PCT } from '../../lib/crew'
+import { DEFAULT_PARALLEL_PCT } from '../../lib/people'
 import { formatDate, formatNumber, todayIso } from '../../lib/format'
 import {
   busyWith, DAY_MS, isoOf, isoWeek, readiness, teamSlices, utc, utilisation, workCalendar,
@@ -31,6 +31,8 @@ const props = defineProps<{
   maxHeight?: string
   /** Leaves out the legend, for two timelines on one page. */
   compact?: boolean
+  /** Leaves out the toolbar and overview too: the second of two linked timelines, steered by the first. */
+  bare?: boolean
 }>()
 /** The selected task or project id. A parent can bind it to keep two timelines in step. */
 const selected = defineModel<string | null>('selected', { default: null })
@@ -54,7 +56,11 @@ function stored<T>(key: string, fallback: T, valid: (v: unknown) => boolean): Re
 }
 
 type View = 'project' | 'team'
-const view = stored<View>('view', 'project', v => v === 'project' || v === 'team')
+const storedView = stored<View>('view', 'project', v => v === 'project' || v === 'team')
+const view = computed<View>({
+  get: () => (props.link?.view as View | undefined) ?? storedView.value,
+  set: v => { storedView.value = v; if (props.link) props.link.view = v },
+})
 const labelW = stored('label-width', 320, v => typeof v === 'number' && v >= 200 && v <= 640)
 const footerOpen = stored('footer-open', true, v => typeof v === 'boolean')
 /** Scroller width; the label column gives way on narrow screens. */
@@ -153,18 +159,18 @@ const todayX = computed(() => (utc(today) >= origin.value && utc(today) < lastT.
 // ---- Data ----
 
 /** {@code next}: start of the following segment when it continues on the next working day (draw through the weekend). */
-interface Seg { from: string; to: string; fromDay: number; toDay: number; fte: number; next?: string }
+interface Seg { from: string; to: string; fromDay: number; toDay: number; people: number; next?: string }
 
 /** Joins back-to-back segments with the same number of people (the simulator splits at every event). */
 function merge(allocs: AllocSegment[], groupId: string): Seg[] {
   const out: Seg[] = []
   for (const a of allocs.filter(s => s.groupId === groupId).sort((p, q) => p.fromDay - q.fromDay)) {
     const last = out[out.length - 1]
-    if (last && last.toDay + 1 === a.fromDay && Math.abs(last.fte - a.fte) < 1e-9) {
+    if (last && last.toDay + 1 === a.fromDay && Math.abs(last.people - a.people) < 1e-9) {
       last.to = a.to
       last.toDay = a.toDay
     } else {
-      out.push({ from: a.from, to: a.to, fromDay: a.fromDay, toDay: a.toDay, fte: a.fte })
+      out.push({ from: a.from, to: a.to, fromDay: a.fromDay, toDay: a.toDay, people: a.people })
     }
   }
   return linkNext(out)
@@ -188,7 +194,11 @@ const projectName = (id: string) => props.result.projects.find(p => p.projectId 
 const ready = computed(() => readiness(props.result, props.doc))
 const resultById = computed(() => new Map(props.result.tasks.map(t => [t.taskId, t])))
 
-const query = ref('')
+const ownQuery = ref('')
+const query = computed({
+  get: () => (props.link ? props.link.query ?? '' : ownQuery.value),
+  set: v => { if (props.link) props.link.query = v; else ownQuery.value = v },
+})
 const q = computed(() => query.value.trim().toLowerCase())
 const matches = (t: TaskResult) => !q.value || t.name.toLowerCase().includes(q.value) || projectName(t.projectId).toLowerCase().includes(q.value)
 
@@ -212,7 +222,24 @@ type Row =
   | { kind: 'team'; id: string; load: GroupLoad; count: number; busy: number | null; height: number }
   | { kind: 'teamtask'; id: string; task: TaskResult; color: string; group: Group; segs: Seg[]; height: number }
 
-const collapsed = ref(new Set<string>())
+const ownCollapsed = ref(new Set<string>())
+/** Collapsed project or team row ids. Linked timelines share them by key, since their ids differ. */
+const collapsed = computed<Set<string>>({
+  get: () => {
+    const keys = props.link?.collapsed
+    return keys ? new Set(groupIds.value.filter(id => keys.has(groupKey(id)))) : ownCollapsed.value
+  },
+  set: s => {
+    const keys = props.link?.collapsed
+    if (!keys) { ownCollapsed.value = s; return }
+    const mine = new Set(groupIds.value.map(groupKey))
+    props.link!.collapsed = new Set([...[...keys].filter(k => !mine.has(k)), ...[...s].map(groupKey)])
+  },
+})
+function groupKey(id: string) {
+  if (!id.startsWith('team:')) return props.result.projects.find(p => p.projectId === id)?.projectKey ?? id
+  return `team:${props.result.groups.find(g => `team:${g.groupId}` === id)?.groupKey ?? id}`
+}
 function toggle(id: string) {
   const s = new Set(collapsed.value)
   if (s.has(id)) s.delete(id)
@@ -289,13 +316,8 @@ const deadlineLines = computed(() => {
 
 // ---- Text ----
 
-const FRACTIONS: Record<string, string> = { '0.25': '¼', '0.5': '½', '0.75': '¾' }
-function people(n: number) {
-  const f = FRACTIONS[String(n)]
-  if (f) return `${f} person`
-  return `${formatNumber(n)} ${n === 1 ? 'person' : 'people'}`
-}
-const peopleShort = (n: number) => FRACTIONS[String(n)] ?? formatNumber(n)
+const people = (n: number) => `${formatNumber(n)} ${n === 1 ? 'person' : 'people'}`
+const peopleShort = (n: number) => formatNumber(n)
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 const shortFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const short = (d: string) => shortFmt.format(new Date(utc(d)))
@@ -308,10 +330,10 @@ const names = (list: string[], max = 3) =>
 /** The people on a stretch; the first stretch of a team also names the team when there is room. */
 function segLabel(s: Seg, team?: string) {
   const w = segEnd(s) - x(s.from)
-  const named = team && `${team} · ${people(s.fte)}`
+  const named = team && `${team} · ${people(s.people)}`
   if (named && w >= named.length * 7 + 16) return named
-  if (w >= 76) return people(s.fte)
-  if (w >= 18) return peopleShort(s.fte)
+  if (w >= 76) return people(s.people)
+  if (w >= 18) return peopleShort(s.people)
   return ''
 }
 
@@ -419,9 +441,9 @@ const tip = ref<Tip | null>(null)
 function describe(segs: Seg[]) {
   if (segs.length === 1) {
     const s = segs[0]
-    return `${people(s.fte)}, ${short(s.from)} – ${short(s.to)} (${plural(workingDays(s), 'working day')})`
+    return `${people(s.people)}, ${short(s.from)} – ${short(s.to)} (${plural(workingDays(s), 'working day')})`
   }
-  return segs.map(s => `${people(s.fte)} ${short(s.from)} – ${short(s.to)}`).join(', then ')
+  return segs.map(s => `${people(s.people)} ${short(s.from)} – ${short(s.to)}`).join(', then ')
 }
 
 function taskTip(e: MouseEvent, t: TaskResult, focusGroup?: string): Tip {
@@ -436,8 +458,8 @@ function taskTip(e: MouseEvent, t: TaskResult, focusGroup?: string): Tip {
     const segs = merge(t.allocations, g.id)
     if (!segs.length) continue
     const d = task?.demands.find(x => x.groupId === g.id)
-    const slowed = d && segs.some(s => s.fte < d.people - 1e-9)
-    const used = segs.reduce((sum, x) => sum + x.fte * workingDays(x), 0)
+    const slowed = d && segs.some(s => s.people < d.people - 1e-9)
+    const used = segs.reduce((sum, x) => sum + x.people * workingDays(x), 0)
     const work = d
       ? ` · ${formatNumber(d.effort)} person-days, max ${peopleShort(d.people)}`
         + (slowed ? ` (fewer while ${g.name || 'the team'} is busy elsewhere)` : '')
@@ -511,12 +533,12 @@ function teamTip(e: MouseEvent, load: GroupLoad, focusTask?: string): Tip | null
   if (dow === 0 || dow === 6) {
     lines.push({ label: formatDate(date), text: 'Weekend' })
   } else {
-    const busy = seg?.fte ?? 0
+    const busy = seg?.people ?? 0
     const pct = load.capacity > 0 ? Math.round((busy / load.capacity) * 100) : 0
     lines.push({ label: formatDate(date), text: `${people(busy)} of ${formatNumber(load.capacity)} busy (${pct}%)`, strong: true })
     for (const t of props.result.tasks) {
       const a = t.allocations.find(s => s.groupId === load.groupId && s.from <= date && date <= s.to)
-      if (a) lines.push({ label: t.name, text: `${people(a.fte)} · ${projectName(t.projectId)}`, strong: t.taskId === focusTask })
+      if (a) lines.push({ label: t.name, text: `${people(a.people)} · ${projectName(t.projectId)}`, strong: t.taskId === focusTask })
     }
     if (busy < load.capacity - 1e-9) lines.push({ label: 'Free', text: people(+(load.capacity - busy).toFixed(2)) })
   }
@@ -563,7 +585,7 @@ const teamCharts = computed(() => {
         const x0 = x(dateOfDay(s.fromDay))
         const x1 = slices[i + 1]?.fromDay === s.toDay + 1 ? x(dateOfDay(s.toDay + 1)) : xEnd(dateOfDay(s.toDay))
         for (const part of s.parts) {
-          const h = (TEAM_CH * part.fte) / cap
+          const h = (TEAM_CH * part.people) / cap
           rects.push({ x: x0, w: x1 - x0, y: TEAM_CH - (TEAM_CH * part.y0) / cap - h, h, color: projectColor(part.projectId), taskId: part.taskId })
         }
       })
@@ -577,9 +599,9 @@ const teamCharts = computed(() => {
 const loadSegs = (load: GroupLoad) => linkNext(load.load.map(s => ({ ...s, next: undefined as string | undefined })))
 function loadPath(load: GroupLoad, h: number, onlyFull = false) {
   if (!(load.capacity > 0)) return ''
-  const yOf = (fte: number) => h * (1 - Math.min(1, fte / load.capacity))
-  return loadSegs(load).filter(s => !onlyFull || s.fte >= load.capacity - 1e-9)
-    .map(s => `M ${x(s.from)} ${h} V ${yOf(s.fte)} H ${segEnd(s)} V ${h} Z`).join(' ')
+  const yOf = (busy: number) => h * (1 - Math.min(1, busy / load.capacity))
+  return loadSegs(load).filter(s => !onlyFull || s.people >= load.capacity - 1e-9)
+    .map(s => `M ${x(s.from)} ${h} V ${yOf(s.people)} H ${segEnd(s)} V ${h} Z`).join(' ')
 }
 const footer = computed(() => props.result.groups.map(load => ({
   load, busy: utilisation(props.result, load.groupId), area: loadPath(load, FOOT_CH), full: loadPath(load, FOOT_CH, true),
@@ -617,8 +639,8 @@ function footerReadout(load: GroupLoad, busy: number | null) {
   if (!d) return busy === null ? '' : `${Math.round(busy * 100)}% busy`
   const dow = new Date(utc(d)).getUTCDay()
   if (dow === 0 || dow === 6) return 'weekend'
-  const fte = load.load.find(s => s.from <= d && d <= s.to)?.fte ?? 0
-  return `${peopleShort(fte)} of ${formatNumber(load.capacity)} busy`
+  const now = load.load.find(s => s.from <= d && d <= s.to)?.people ?? 0
+  return `${peopleShort(now)} of ${formatNumber(load.capacity)} busy`
 }
 
 function onLeave() {
@@ -903,7 +925,8 @@ function onWindowKey(e: KeyboardEvent) {
 
 const resizeObserver = new ResizeObserver(() => {
   const el = scroller.value
-  if (!el) return
+  // Only a new width needs a refit; height changes come from scrollbars and collapsing rows.
+  if (!el || el.clientWidth === boxW.value) return
   boxW.value = el.clientWidth
   viewW.value = el.clientWidth - lw.value
   if (preset.value === 'all') fit()
@@ -923,7 +946,16 @@ onMounted(() => {
   boxW.value = el.clientWidth
   viewW.value = el.clientWidth - lw.value
   resizeObserver.observe(el)
-  fit()
+  // Shown again next to a linked timeline: take its zoom and scroll instead of fitting (and moving it too).
+  const l = props.link
+  if (!l || l.from === null) { fit(); return }
+  applying = true
+  px.value = l.px
+  preset.value = l.preset as Preset | null
+  nextTick(() => {
+    setScroll(el, l.left)
+    applying = false
+  })
 })
 onBeforeUnmount(() => {
   const el = scroller.value
@@ -975,7 +1007,7 @@ const overviewMarks = computed(() => [
 
 <template>
   <div class="tl" :class="{ full }" :style="{ '--label-w': `${lw}px` }">
-    <div class="tl-toolbar">
+    <div v-if="!bare" class="tl-toolbar">
       <SelectButton v-model="view" :options="viewOptions" option-label="label" option-value="value" :allow-empty="false" size="small">
         <template #option="{ option }"><i :class="option.icon" /> {{ option.label }}</template>
       </SelectButton>
@@ -986,15 +1018,13 @@ const overviewMarks = computed(() => [
       </IconField>
       <span v-if="q" class="tl-count">{{ matchCount ? `${plural(matchCount, 'task')} · Enter to jump` : 'No match' }}</span>
       <span class="tl-spacer" />
-      <Button v-tooltip.bottom="'Zoom out (−)'" icon="pi pi-minus" text rounded size="small" aria-label="Zoom out" @click="manualZoom(px / 1.6)" />
       <SelectButton :model-value="preset" :options="presetOptions" option-label="label" option-value="value" size="small"
                     :allow-empty="false" aria-label="Zoom" @update:model-value="choosePreset" />
-      <Button v-tooltip.bottom="'Zoom in (+)'" icon="pi pi-plus" text rounded size="small" aria-label="Zoom in" @click="manualZoom(px * 1.6)" />
       <Button v-if="!compact" v-tooltip.bottom="full ? 'Exit full screen (F or Esc)' : 'Full screen (F)'" :icon="full ? 'pi pi-window-minimize' : 'pi pi-window-maximize'"
               text rounded size="small" :aria-label="full ? 'Exit full screen' : 'Full screen'" @click="full = !full" />
     </div>
 
-    <TimelineOverview :total-days="totalDays" :view-start="scrollLeft / px" :view-days="viewW / px" :bars="overviewBars"
+    <TimelineOverview v-if="!bare" :total-days="totalDays" :view-start="scrollLeft / px" :view-days="viewW / px" :bars="overviewBars"
                       :marks="overviewMarks" @view="onOverview" />
 
     <div ref="scroller" class="tl-scroll" tabindex="0" :style="{ maxHeight: full ? undefined : maxHeight }" @pointerdown="onPointerDown" @pointermove="onPointerMove"
@@ -1242,6 +1272,9 @@ const overviewMarks = computed(() => [
 
 .tl-scroll {
   overflow: auto;
+  /* Room for the vertical scrollbar even when it isn't needed, so its coming and going doesn't change the width,
+     refit "All", toggle the horizontal scrollbar and bring it back: a flicker loop. */
+  scrollbar-gutter: stable;
   max-height: 78vh;
   cursor: grab;
   position: relative;

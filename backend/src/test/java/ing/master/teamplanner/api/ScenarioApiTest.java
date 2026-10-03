@@ -76,53 +76,73 @@ class ScenarioApiTest {
     }
 
     @Test
-    void whatIfIsAHiddenCopyThatGoesWithItsScenario() {
+    void alternativeIsAHiddenCopyThatOnlyKeepsItsStaffing() {
         JsonPath src = sample();
         String id = src.getString("id");
-        given().get("/api/scenarios/" + id + "/what-if").then().statusCode(404);
+        given().get("/api/scenarios/" + id + "/alternative").then().statusCode(404);
 
-        JsonPath whatIf = given().post("/api/scenarios/" + id + "/what-if").then().statusCode(200).extract().jsonPath();
-        String whatIfId = whatIf.getString("id");
+        JsonPath alt = given().post("/api/scenarios/" + id + "/alternative").then().statusCode(200).extract().jsonPath();
+        String altId = alt.getString("id");
         for (String kind : List.of("groups", "projects", "tasks")) {
-            assertEquals(src.getList(kind + ".key"), whatIf.getList(kind + ".key"));
-            assertNotEquals(src.getList(kind + ".id"), whatIf.getList(kind + ".id"));
+            assertEquals(src.getList(kind + ".key"), alt.getList(kind + ".key"));
+            assertNotEquals(src.getList(kind + ".id"), alt.getList(kind + ".id"));
         }
-        assertEquals(whatIfId, given().get("/api/scenarios/" + id + "/what-if").then().statusCode(200)
+        assertEquals(altId, given().get("/api/scenarios/" + id + "/alternative").then().statusCode(200)
                 .extract().path("id"));
         List<String> listed = given().get("/api/scenarios").then().statusCode(200).extract().path("id");
         assertTrue(listed.contains(id));
-        assertFalse(listed.contains(whatIfId));
+        assertFalse(listed.contains(altId));
 
-        // A what-if can drop a whole team; demands on it go with it.
-        Map<String, Object> doc = whatIf.getMap("");
+        // Teams and their work are the alternative's own: drop QA, disable Dev, add a team, change person-days.
+        // Changes to projects and tasks are ignored.
+        Map<String, Object> doc = alt.getMap("");
         List<Map<String, Object>> groups = (List<Map<String, Object>>) doc.get("groups");
+        List<Map<String, Object>> tasks = (List<Map<String, Object>>) doc.get("tasks");
         Object qa = groups.stream().filter(g -> g.get("name").equals("QA")).findFirst().get().get("id");
         groups.removeIf(g -> g.get("id").equals(qa));
-        for (Map<String, Object> t : (List<Map<String, Object>>) doc.get("tasks")) {
-            ((List<Map<String, Object>>) t.get("demands")).removeIf(d -> d.get("groupId").equals(qa));
-        }
-        given().contentType(ContentType.JSON).body(doc).put("/api/scenarios/" + whatIfId).then().statusCode(200);
-        assertEquals(src.getList("groups").size(),
-                given().get("/api/scenarios/" + id).then().extract().jsonPath().getList("groups").size());
+        tasks.forEach(t -> ((List<Map<String, Object>>) t.get("demands")).removeIf(d -> d.get("groupId").equals(qa)));
+        groups.stream().filter(g -> g.get("name").equals("Dev")).findFirst().get().put("capacity", 0);
+        String data = "00000000-0000-4000-8000-00000000da7a";
+        groups.add(new HashMap<>(Map.of("id", data, "key", data, "name", "Data", "capacity", 2)));
+        Map<String, Object> task = tasks.get(0);
+        ((List<Object>) task.get("demands")).add(Map.of("groupId", data, "effort", 7, "people", 2));
+        task.put("name", "Renamed");
+        ((List<?>) doc.get("projects")).remove(0);
+        given().contentType(ContentType.JSON).body(doc).put("/api/scenarios/" + altId).then().statusCode(200);
+
+        JsonPath saved = given().get("/api/scenarios/" + id + "/alternative").then().statusCode(200).extract().jsonPath();
+        assertEquals(src.getList("projects.key"), saved.getList("projects.key"));
+        assertEquals(src.getList("tasks.name"), saved.getList("tasks.name"));
+        assertEquals(List.of("Dev", "PO", "Data"), saved.getList("groups.name"));
+        assertEquals(0.0, saved.getDouble("groups.find { it.name == 'Dev' }.capacity"));
+        assertFalse(saved.getList("tasks.demands.groupId").toString().contains(qa.toString()));
+        assertEquals(7.0, saved.getDouble("tasks[0].demands.find { it.groupId == '" + data + "' }.effort"));
+
+        // Changes to the original's tasks reach the alternative.
+        Map<String, Object> orig = src.getMap("");
+        ((List<Map<String, Object>>) orig.get("tasks")).get(0).put("name", "Changed in the original");
+        given().contentType(ContentType.JSON).body(orig).put("/api/scenarios/" + id).then().statusCode(200);
+        assertEquals("Changed in the original",
+                given().get("/api/scenarios/" + id + "/alternative").then().statusCode(200).extract().path("tasks[0].name"));
 
         // Starting over replaces it with a fresh copy.
-        String again = given().post("/api/scenarios/" + id + "/what-if").then().statusCode(200).extract().path("id");
-        assertNotEquals(whatIfId, again);
-        given().get("/api/scenarios/" + whatIfId).then().statusCode(404);
+        String again = given().post("/api/scenarios/" + id + "/alternative").then().statusCode(200).extract().path("id");
+        assertNotEquals(altId, again);
+        given().get("/api/scenarios/" + altId).then().statusCode(404);
 
         given().delete("/api/scenarios/" + id).then().statusCode(204);
         given().get("/api/scenarios/" + again).then().statusCode(404);
     }
 
     @Test
-    void whatIfWarmStartsFromTheOriginalPlan() throws InterruptedException {
+    void alternativeWarmStartsFromTheOriginalPlan() throws InterruptedException {
         String id = sample().getString("id");
-        String whatIfId = given().post("/api/scenarios/" + id + "/what-if").then().statusCode(200).extract().path("id");
+        String altId = given().post("/api/scenarios/" + id + "/alternative").then().statusCode(200).extract().path("id");
         JsonPath original = solved(id, null);
         assertEquals("DONE", original.getString("run.status"));
-        JsonPath whatIf = solved(whatIfId, original.getString("run.id"));
-        assertEquals("DONE", whatIf.getString("run.status"));
-        assertEquals(original.getList("result.tasks.taskKey"), whatIf.getList("result.tasks.taskKey"));
+        JsonPath alt = solved(altId, original.getString("run.id"));
+        assertEquals("DONE", alt.getString("run.status"));
+        assertEquals(original.getList("result.tasks.taskKey"), alt.getList("result.tasks.taskKey"));
     }
 
     private static JsonPath solved(String scenarioId, String warmStartRunId) throws InterruptedException {

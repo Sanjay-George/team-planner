@@ -25,7 +25,7 @@ export interface RunSummary {
   id: string; scenarioId: string; status: 'SOLVING' | 'DONE' | 'FAILED'; score: string | null
   startedAt: string; finishedAt: string | null; stale: boolean; endDate: string | null
 }
-export interface AllocSegment { groupId: string; from: string; to: string; fromDay: number; toDay: number; fte: number }
+export interface AllocSegment { groupId: string; from: string; to: string; fromDay: number; toDay: number; people: number }
 export interface TaskResult {
   taskId: string; taskKey: string; projectId: string; name: string; finished: boolean
   start: string | null; end: string | null; startDay: number | null; endDay: number | null
@@ -36,7 +36,7 @@ export interface ProjectResult {
   start: string | null; finish: string | null; finishDay: number | null
   deadline: string | null; lateDays: number | null
 }
-export interface LoadSegment { from: string; to: string; fromDay: number; toDay: number; fte: number }
+export interface LoadSegment { from: string; to: string; fromDay: number; toDay: number; people: number }
 export interface GroupLoad { groupId: string; groupKey: string; name: string; capacity: number; load: LoadSegment[] }
 export interface PlanResult {
   score: string; feasible: boolean; startDate: string; endDate: string | null; unfinishedTasks: number
@@ -74,7 +74,6 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export const api = {
   listScenarios: () => call<ScenarioSummary[]>('GET', '/scenarios'),
   createScenario: (name: string, startDate: string) => call<ScenarioDoc>('POST', '/scenarios', { name, startDate }),
-  createSample: () => call<ScenarioDoc>('POST', '/scenarios/sample'),
   getScenario: (id: string) => call<ScenarioDoc>('GET', `/scenarios/${id}`),
   saveScenario: (doc: ScenarioDoc) => call<ScenarioDoc>('PUT', `/scenarios/${doc.id}`, doc),
   deleteScenario: (id: string) => call<void>('DELETE', `/scenarios/${id}`),
@@ -83,17 +82,17 @@ export const api = {
   solve: (id: string, warmStartRunId?: string) =>
     call<{ runId: string }>('POST', `/scenarios/${id}/solve`, { warmStartRunId }),
   listRuns: (id: string) => call<RunSummary[]>('GET', `/scenarios/${id}/runs`),
-  /** The scenario's what-if, or null when it has none. */
-  getWhatIf: async (id: string) => {
+  /** The scenario's alternative ("scenario" in the UI), or null when it has none. Its projects and tasks are always the original's. */
+  getAlternative: async (id: string) => {
     try {
-      return await call<ScenarioDoc>('GET', `/scenarios/${id}/what-if`)
+      return await call<ScenarioDoc>('GET', `/scenarios/${id}/alternative`)
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null
       throw e
     }
   },
-  /** A fresh copy of the scenario as its what-if, replacing the old one. */
-  createWhatIf: (id: string) => call<ScenarioDoc>('POST', `/scenarios/${id}/what-if`),
+  /** A fresh copy of the scenario as its alternative, replacing the old one. */
+  createAlternative: (id: string) => call<ScenarioDoc>('POST', `/scenarios/${id}/alternative`),
   getRun: (runId: string) => call<RunDetail>('GET', `/runs/${runId}`),
   stopRun: (runId: string) => call<void>('DELETE', `/runs/${runId}`),
 }

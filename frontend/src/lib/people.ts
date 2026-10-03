@@ -4,8 +4,8 @@
  * people finish sooner but use more of the team's time.
  */
 
-/** Working days {@code people} need for {@code effort} person-days at a steady crew, rounded up; 0 without work. */
-export function crewDays(effort: number, people: number, parallelPct: number): number {
+/** Working days {@code people} need for {@code effort} person-days with a steady number of people, rounded up; 0 without work. */
+export function taskDays(effort: number, people: number, parallelPct: number): number {
   const e = Math.round(effort * 100), c = Math.round(people)
   if (!(e > 0)) return 0
   if (!(c > 0)) return Infinity

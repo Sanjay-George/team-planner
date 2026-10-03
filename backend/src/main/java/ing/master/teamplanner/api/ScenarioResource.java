@@ -82,17 +82,17 @@ public class ScenarioResource {
         return solver.list(id);
     }
 
-    /** The scenario's what-if, or 404 when it has none. */
+    /** The scenario's alternative, or 404 when it has none. */
     @GET
-    @Path("/{id}/what-if")
-    public ScenarioDoc whatIf(@PathParam("id") UUID id) {
-        return scenarios.whatIf(id);
+    @Path("/{id}/alternative")
+    public ScenarioDoc alternative(@PathParam("id") UUID id) {
+        return scenarios.alternative(id);
     }
 
-    /** Creates the what-if as a copy of the scenario, replacing any existing one ("start over"). */
+    /** Creates the alternative as a copy of the scenario, replacing any existing one ("reset"). */
     @POST
-    @Path("/{id}/what-if")
-    public ScenarioDoc createWhatIf(@PathParam("id") UUID id) {
-        return scenarios.createWhatIf(id);
+    @Path("/{id}/alternative")
+    public ScenarioDoc createAlternative(@PathParam("id") UUID id) {
+        return scenarios.createAlternative(id);
     }
 }

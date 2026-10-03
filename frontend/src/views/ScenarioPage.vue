@@ -5,18 +5,18 @@ import Button from 'primevue/button'
 import DatePicker from 'primevue/datepicker'
 import InputNumber from 'primevue/inputnumber'
 import { ApiError } from '../api'
-import { PARALLEL_HELP } from '../lib/crew'
-import { useScenario, useWhatIf } from '../store'
+import { PARALLEL_HELP } from '../lib/people'
+import { useAlternative, useScenario } from '../store'
 import InputsTab from '../components/InputsTab.vue'
 import SaveStatus from '../components/shell/SaveStatus.vue'
 
-// The plan and what-if tabs pull in the chart libraries; load them only when opened.
+// The timeline and scenario tabs pull in the chart libraries; load them only when opened.
 const PlanTab = defineAsyncComponent(() => import('../components/PlanTab.vue'))
-const WhatIfTab = defineAsyncComponent(() => import('../components/WhatIfTab.vue'))
+const AlternativeTab = defineAsyncComponent(() => import('../components/AlternativeTab.vue'))
 
 const props = defineProps<{ id: string; tab?: string }>()
 const store = useScenario()
-const whatIf = useWhatIf()
+const alt = useAlternative()
 const route = useRoute()
 const nameInput = ref<HTMLInputElement>()
 const loadError = ref('')
@@ -27,11 +27,13 @@ watch(() => props.id, async id => {
     await store.load(id)
     if (route.query.new) nextTick(() => nameInput.value?.select())
   } catch (e) {
-    loadError.value = e instanceof ApiError && e.status === 404 ? 'This scenario no longer exists.' : (e as Error).message
+    loadError.value = e instanceof ApiError && e.status === 404 ? 'This plan no longer exists.' : (e as Error).message
   }
 }, { immediate: true })
 
 const ready = computed(() => store.doc?.id === props.id)
+/** What the save status and undo act on: the scenario on its tab. */
+const active = computed(() => (props.tab === 'scenario' && alt.doc ? alt : store))
 const nameError = computed(() => store.issues.find(i => i.table === 'scenario' && i.col === 'name')?.message)
 
 const startDate = computed<Date | null>({
@@ -50,9 +52,9 @@ const startDate = computed<Date | null>({
 })
 
 const tabs = [
-  { key: undefined, label: 'Inputs', icon: 'pi pi-pencil' },
-  { key: 'plan', label: 'Plan', icon: 'pi pi-calendar' },
-  { key: 'whatif', label: 'What if', icon: 'pi pi-clone' },
+  { key: undefined, label: 'Setup', icon: 'pi pi-pencil' },
+  { key: 'timeline', label: 'Timeline', icon: 'pi pi-calendar' },
+  { key: 'scenario', label: 'Scenario', icon: 'pi pi-clone' },
 ]
 
 function isEditable(el: EventTarget | null) {
@@ -60,17 +62,16 @@ function isEditable(el: EventTarget | null) {
 }
 
 function onKey(e: KeyboardEvent) {
-  // The What-if tab handles undo for the what-if itself.
-  if (!(e.metaKey || e.ctrlKey) || isEditable(e.target) || !ready.value || props.tab === 'whatif') return
+  if (!(e.metaKey || e.ctrlKey) || isEditable(e.target) || !ready.value) return
   const k = e.key.toLowerCase()
-  if (k === 'z' && !e.shiftKey) { e.preventDefault(); store.undo() }
-  else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); store.redo() }
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); active.value.undo() }
+  else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); active.value.redo() }
 }
 
 function onBeforeUnload(e: BeforeUnloadEvent) {
-  if (store.dirty || whatIf.dirty) {
+  if (store.dirty || alt.dirty) {
     void store.flush()
-    void whatIf.flush()
+    void alt.flush()
     e.preventDefault()
   }
 }
@@ -83,7 +84,7 @@ onBeforeUnmount(() => {
 })
 
 async function canLeave() {
-  const [a, b] = await Promise.all([store.flush(), whatIf.flush()])
+  const [a, b] = await Promise.all([store.flush(), alt.flush()])
   if (a && b) return true
   return confirm('Some changes could not be saved. Leave anyway and lose them?')
 }
@@ -102,7 +103,7 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
       <div class="title-row">
         <input ref="nameInput" v-model="store.doc.name" class="title" :class="{ invalid: nameError }"
                :style="{ width: `${Math.min(40, Math.max(12, store.doc.name.length + 2))}ch` }"
-               :title="nameError" aria-label="Scenario name" placeholder="Scenario name" />
+               :title="nameError" aria-label="Plan name" placeholder="Plan name" />
         <nav class="tabs">
           <router-link v-for="t in tabs" :key="t.label" :to="`/scenarios/${id}${t.key ? `/${t.key}` : ''}`"
                        class="tab" :class="{ active: (tab || undefined) === t.key }">
@@ -110,15 +111,13 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
           </router-link>
         </nav>
         <span class="spacer" />
-        <SaveStatus />
-        <template v-if="tab !== 'whatif'">
-          <Button v-tooltip.bottom="'Undo (Ctrl/⌘+Z)'" icon="pi pi-undo" text rounded aria-label="Undo"
-                  :disabled="!store.canUndo" @click="store.undo()" />
-          <Button v-tooltip.bottom="'Redo (Ctrl/⌘+Shift+Z)'" icon="pi pi-refresh" text rounded aria-label="Redo"
-                  :disabled="!store.canRedo" @click="store.redo()" />
-        </template>
+        <SaveStatus :store="active" />
+        <Button v-tooltip.bottom="'Undo (Ctrl/⌘+Z)'" icon="pi pi-undo" text rounded aria-label="Undo"
+                :disabled="!active.canUndo" @click="active.undo()" />
+        <Button v-tooltip.bottom="'Redo (Ctrl/⌘+Shift+Z)'" icon="pi pi-refresh" text rounded aria-label="Redo"
+                :disabled="!active.canRedo" @click="active.redo()" />
       </div>
-      <!-- Scenario-wide inputs; the what-if has its own, and the plan doesn't need them. -->
+      <!-- Plan-wide inputs; only the Setup tab needs them. -->
       <div v-if="!tab" class="meta-row">
         <label class="start">
           Plan starts
@@ -130,13 +129,13 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
           <InputNumber v-model="store.doc.parallelPct" :min="0" :max="100" suffix="%" :allow-empty="false" size="small"
                        input-class="parallel-input" aria-label="Default parallel share" />
         </label>
-        <span v-if="store.doc.parentId" class="muted">Copy of another scenario</span>
+        <span v-if="store.doc.parentId" class="muted">Copy of another plan</span>
       </div>
     </header>
 
     <InputsTab v-if="!tab" />
-    <PlanTab v-else-if="tab === 'plan'" :key="`plan-${id}`" />
-    <WhatIfTab v-else-if="tab === 'whatif'" :key="`whatif-${id}`" />
+    <PlanTab v-else-if="tab === 'timeline'" :key="`timeline-${id}`" />
+    <AlternativeTab v-else-if="tab === 'scenario'" :key="`scenario-${id}`" />
   </div>
   <p v-else class="page-message muted">Loading…</p>
 </template>

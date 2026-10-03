@@ -1,23 +1,27 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import Listbox from 'primevue/listbox'
 import type { MenuItem } from 'primevue/menuitem'
 import Message from 'primevue/message'
 import Popover from 'primevue/popover'
 import { useToast } from 'primevue/usetoast'
 import { uuid, type Group, type ScenarioDoc, type Task } from '../api'
-import { baseline as baselineOf } from '../lib/diff'
-import { formatDate, formatNumber, PROJECT_COLORS } from '../lib/format'
-import { crewDays, DEFAULT_PARALLEL_PCT } from '../lib/crew'
+import { baseline, demandIn } from '../lib/alternative'
+import { formatNumber, PROJECT_COLORS } from '../lib/format'
+import { taskDays, DEFAULT_PARALLEL_PCT } from '../lib/people'
 import { daysCol, dependentsOf, issueKey, PARALLEL_COL, peopleCol, type Issue, type Table } from '../lib/validate'
-import { scenarioStoreKey, useScenario } from '../store'
+import { useAlternative, useScenario } from '../store'
 import DataGrid from './grid/DataGrid.vue'
 import type { GridApi, GridColumn, GridRow, MoveTarget } from './grid/types'
 
-/** {@code baseline}: the original of a what-if; cells that differ from it are marked. */
-const props = defineProps<{ baseline?: ScenarioDoc | null }>()
+/**
+ * {@code plan}: edit that plan's scenario instead. Only its teams and their work on each task (person-days, max people)
+ * can change; projects and tasks are the plan's, and cells that differ from the plan are marked.
+ */
+const props = defineProps<{ plan?: ScenarioDoc | null }>()
+const locked = !!props.plan
 
-const store = inject(scenarioStoreKey, null) ?? useScenario()
+const store = locked ? useAlternative() : useScenario()
 const toast = useToast()
 const doc = computed(() => store.doc!)
 
@@ -50,65 +54,31 @@ function reorder<T extends { id: string }>(list: T[], ids: Set<string>, beforeId
   return rest
 }
 
-// ---- Differences from the original (what-if only) ----
+// ---- Differences from the plan (scenario only) ----
 
-const base = computed(() => (props.baseline ? baselineOf(props.baseline) : null))
-const NEW_ROW = 'New in the what-if'
-const was = (v: string) => `Original: ${v || 'empty'}`
+const base = computed(() => (props.plan ? baseline(props.plan) : null))
+const was = (v: string) => `Current: ${v || 'empty'}`
 const numText = (v: number | null | undefined) => (v === null || v === undefined ? '' : formatNumber(v))
 
 function groupChanged(row: GridRow, col: GridColumn) {
   const g = base.value && groupById(row.id)
   if (!g) return undefined
   const o = base.value!.groups.get(g.key)
-  if (!o) return NEW_ROW
+  if (!o) return 'New in this scenario'
   if (col.key === 'name' && o.name !== g.name) return was(o.name)
   if (col.key === 'capacity' && o.capacity !== g.capacity) return was(numText(o.capacity))
   return undefined
 }
 
-function projectChanged(row: GridRow, col: GridColumn) {
-  const p = base.value && projectById(row.id)
-  if (!p) return undefined
-  const o = base.value!.projects.get(p.key)
-  if (!o) return NEW_ROW
-  if (col.key === 'name' && o.name !== p.name) return was(o.name)
-  if (col.key === 'priority' && o.priority !== p.priority) return was(`P${o.priority}`)
-  if (col.key === 'deadline' && o.deadline !== p.deadline) return was(formatDate(o.deadline))
-  if (col.key === 'earliestStart' && o.earliestStart !== p.earliestStart) return was(formatDate(o.earliestStart))
-  return undefined
-}
-
 function taskChanged(row: GridRow, col: GridColumn) {
-  const bl = base.value
-  const t = bl && taskById.value.get(row.id)
-  if (!t) return undefined
-  const o = bl!.tasks.get(t.key)
-  if (!o) return NEW_ROW
-  const keyOf = (id: string) => doc.value.groups.find(g => g.id === id)?.key ?? doc.value.tasks.find(x => x.id === id)?.key
-    ?? doc.value.projects.find(p => p.id === id)?.key
-  if (col.key === 'name') {
-    if (bl!.keyOf.get(o.projectId) !== keyOf(t.projectId)) {
-      return `Original project: ${bl!.doc.projects.find(p => p.id === o.projectId)?.name ?? '?'}`
-    }
-    return o.name !== t.name ? was(o.name) : undefined
-  }
-  if (col.key === 'deadline') return o.deadline !== t.deadline ? was(formatDate(o.deadline)) : undefined
-  if (col.key === PARALLEL_COL) return o.parallelPct !== t.parallelPct ? was(o.parallelPct === null ? '' : `${o.parallelPct}%`) : undefined
-  if (col.key === 'deps') {
-    const mine = t.dependsOn.map(id => keyOf(id)).sort().join()
-    const theirs = o.dependsOn.map(id => bl!.keyOf.get(id)).sort().join()
-    return mine !== theirs ? was(o.dependsOn.map(id => bl!.doc.tasks.find(x => x.id === id)?.name ?? '?').join(', ')) : undefined
-  }
+  const t = base.value && taskById.value.get(row.id)
   const c = parseCol(col.key)
-  if (!c) return undefined
-  const og = bl!.groups.get(c.group.key)
+  if (!t || !c) return undefined
   const d = t.demands.find(x => x.groupId === c.group.id)
-  if (!og) return d ? 'This team is new in the what-if' : undefined
-  const od = o.demands.find(x => x.groupId === og.id)
-  const mineV = d ? (c.kind === 'days' ? d.effort : d.people) : null
-  const theirsV = od ? (c.kind === 'days' ? od.effort : od.people) : null
-  return mineV !== theirsV ? was(numText(theirsV)) : undefined
+  if (!base.value!.groups.has(c.group.key)) return d ? 'New team in this scenario' : undefined
+  const o = demandIn(base.value!, t.key, c.group.key)
+  const value = (x: typeof d) => (x ? (c.kind === 'days' ? x.effort : x.people) : null)
+  return value(d) !== value(o) ? was(numText(value(o))) : undefined
 }
 
 // ---- Teams ----
@@ -117,7 +87,7 @@ const groupColumns: GridColumn[] = [
   { key: 'name', header: 'Team', type: 'text', width: 220 },
   {
     key: 'capacity', header: 'People', type: 'number', width: 110,
-    help: 'How many people the team has, in whole people.',
+    help: 'How many people the team has, in whole people. 0 turns the team off: its work waits.',
   },
 ]
 const groupRows = computed<GridRow[]>(() => [
@@ -179,7 +149,7 @@ const projectColumns: GridColumn[] = [
 ]
 const projectRows = computed<GridRow[]>(() => [
   ...doc.value.projects.map(p => ({ id: p.id, kind: 'data' as const })),
-  { id: 'new:projects', kind: 'new' },
+  ...(locked ? [] : [{ id: 'new:projects', kind: 'new' as const }]),
 ])
 const projectById = (id: string) => doc.value.projects.find(p => p.id === id)
 
@@ -237,7 +207,7 @@ const taskColumns = computed<GridColumn[]>(() => [
     key: PARALLEL_COL, header: 'Parallel %', type: 'number', width: 110,
     empty: String(doc.value.parallelPct ?? DEFAULT_PARALLEL_PCT),
     help: 'How much of the work can be split between people. At 100%, two people take half the time; at 0%, a '
-      + `second person doesn't help at all. Empty = the scenario's default (${doc.value.parallelPct ?? DEFAULT_PARALLEL_PCT}%).`,
+      + `second person doesn't help at all. Empty = the plan's default (${doc.value.parallelPct ?? DEFAULT_PARALLEL_PCT}%).`,
   },
   {
     key: 'deadline', header: 'Deadline', type: 'date', width: 150,
@@ -255,7 +225,7 @@ const taskRows = computed<GridRow[]>(() => doc.value.projects.flatMap(p => {
   return [
     { id: section, kind: 'section' as const, label: p.name || 'Unnamed project', color: p.color, meta: `P${p.priority} · ${plural(tasks.length, 'task')}` },
     ...tasks.map(t => ({ id: t.id, kind: 'data' as const, section })),
-    { id: `new:${p.id}`, kind: 'new' as const, section },
+    ...(locked ? [] : [{ id: `new:${p.id}`, kind: 'new' as const, section }]),
   ]
 }))
 
@@ -312,6 +282,7 @@ function setTask(row: GridRow, col: GridColumn, v: unknown) {
 }
 
 function taskReadonly(row: GridRow, col: GridColumn) {
+  if (locked && !parseCol(col.key)) return true
   return col.key.startsWith('people:') && getTask(row, { ...col, key: col.key.replace('people:', 'days:') }) === null
 }
 
@@ -322,7 +293,7 @@ function taskHint(row: GridRow, col: GridColumn) {
   const t = taskById.value.get(row.id)
   if (!t) return undefined
   if (col.key === PARALLEL_COL) {
-    return t.parallelPct === null ? `Empty: uses the scenario's default, ${parallelOf(t)}%.` : undefined
+    return t.parallelPct === null ? `Empty: uses the plan's default, ${parallelOf(t)}%.` : undefined
   }
   const c = parseCol(col.key)
   if (!c || c.kind !== 'people') return undefined
@@ -330,7 +301,7 @@ function taskHint(row: GridRow, col: GridColumn) {
   const team = c.group.name || 'this team'
   if (!d) return `Enter person-days for ${team} first.`
   if (!(d.people > 0) || !(d.effort >= 0)) return undefined
-  const days = crewDays(d.effort, d.people, parallelOf(t))
+  const days = taskDays(d.effort, d.people, parallelOf(t))
   const used = days * d.people
   const people = `${formatNumber(d.people)} ${d.people === 1 ? 'person' : 'people'}`
   return `${formatNumber(d.effort)} person-days with ${people} at ${parallelOf(t)}% parallel: `
@@ -465,7 +436,7 @@ const tableIssues = computed(() => store.issues.filter(i => i.table !== 'scenari
       <section class="panel">
         <header>
           <h3>Teams</h3>
-          <p>Who does the work, and how many people each team has.</p>
+          <p v-if="!locked">Who does the work, and how many people each team has.</p>
         </header>
         <DataGrid ref="groupsGrid" :changed="base ? groupChanged : undefined" label="Teams" :columns="groupColumns" :rows="groupRows" :get="getGroup"
                   :set="setGroup" :error="errorOf" :create="createGroup" :remove="removeGroups" :move="moveGroups"
@@ -474,9 +445,11 @@ const tableIssues = computed(() => store.issues.filter(i => i.table !== 'scenari
       <section class="panel">
         <header>
           <h3>Projects</h3>
-          <p>Priority decides who goes first when teams are busy.</p>
+          <p v-if="!locked">Priority decides who goes first when teams are busy.</p>
         </header>
-        <DataGrid ref="projectsGrid" :changed="base ? projectChanged : undefined" label="Projects" :columns="projectColumns" :rows="projectRows" :get="getProject"
+        <DataGrid v-if="locked" label="Projects" :columns="projectColumns" :rows="projectRows" :get="getProject"
+                  :set="setProject" :readonly="() => true" />
+        <DataGrid v-else ref="projectsGrid" label="Projects" :columns="projectColumns" :rows="projectRows" :get="getProject"
                   :set="setProject" :error="errorOf" :create="createProject" :remove="removeProjects" :move="moveProjects"
                   new-placeholder="Add a project" />
       </section>
@@ -485,7 +458,7 @@ const tableIssues = computed(() => store.issues.filter(i => i.table !== 'scenari
     <section class="panel">
       <header>
         <h3>Tasks</h3>
-        <p>
+        <p v-if="!locked">
           For each team, <strong>person-days</strong> is the work for one person alone and <strong>max people</strong> is
           the most people on it at once. People go to tasks by priority and move on when a task is done. Only the
           <strong>parallel</strong> share of the work splits between people: 20 person-days with 2 people at 80% takes
@@ -493,10 +466,11 @@ const tableIssues = computed(() => store.issues.filter(i => i.table !== 'scenari
         </p>
       </header>
       <p v-if="!doc.projects.length" class="empty">Add a project first; its tasks are listed here.</p>
-      <DataGrid v-else ref="tasksGrid" :changed="base ? taskChanged : undefined" label="Tasks" :columns="taskColumns" :rows="taskRows" :get="getTask"
-                :set="setTask" :readonly="taskReadonly" :error="errorOf" :hint="taskHint" :copy-text="depsText"
-                :create="createTask" :remove="removeTasks" :move="moveTasks" :row-actions="taskActions" new-placeholder="Add a task" max-height="calc(100vh - 220px)"
-                @edit-custom="editCustom">
+      <DataGrid v-else ref="tasksGrid" :changed="base ? taskChanged : undefined" label="Tasks" :columns="taskColumns"
+                :rows="taskRows" :get="getTask" :set="setTask" :readonly="taskReadonly" :error="errorOf" :hint="taskHint"
+                :copy-text="depsText" :create="locked ? undefined : createTask" :remove="locked ? undefined : removeTasks"
+                :move="locked ? undefined : moveTasks" :row-actions="locked ? undefined : taskActions"
+                new-placeholder="Add a task" max-height="calc(100vh - 220px)" @edit-custom="editCustom">
         <template #cell-deps="{ row }">
           <span class="deps">
             <span v-for="id in taskById.get(row.id)?.dependsOn ?? []" :key="id" class="dep">
@@ -505,7 +479,7 @@ const tableIssues = computed(() => store.issues.filter(i => i.table !== 'scenari
           </span>
         </template>
       </DataGrid>
-      <p class="keys">
+      <p v-if="!locked" class="keys">
         Type to edit · Enter or double-click to change · Tab and arrows to move · Shift+arrows to select ·
         Ctrl/⌘+D fills down · copy and paste work with Excel · drag <i class="pi pi-bars" /> or Alt+↑/↓ to move rows,
         or use <i class="pi pi-ellipsis-v" /> to move a task to another project · Ctrl/⌘+Z undoes

@@ -1,6 +1,8 @@
 /* Theme colours come from PrimeVue's design tokens (--p-*), so light and dark follow the preset. */
 html {
   font-size: 16px;
+  /* The page scrollbar coming and going would resize (and refit) the timelines. */
+  scrollbar-gutter: stable;
   background: var(--p-surface-50);
   color-scheme: light;
 }

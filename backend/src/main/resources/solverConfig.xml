@@ -10,10 +10,7 @@
     <easyScoreCalculatorClass>ing.master.teamplanner.solver.PlanScoreCalculator</easyScoreCalculatorClass>
   </scoreDirectorFactory>
 
-  <termination>
-    <spentLimit>PT10S</spentLimit>
-    <unimprovedSpentLimit>PT3S</unimprovedSpentLimit>
-  </termination>
+  <!-- Time limits: quarkus.timefold.solver.termination.* in application.properties (SOLVER_* in .env) -->
 
   <constructionHeuristic/>
   <localSearch>

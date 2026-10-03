@@ -40,7 +40,7 @@ const option = computed(() => {
   const series = r.groups.map(g => {
     const values = new Array(lastDay + 1).fill(0)
     for (const s of g.load) {
-      for (let d = s.fromDay; d <= s.toDay; d++) values[d] = s.fte
+      for (let d = s.fromDay; d <= s.toDay; d++) values[d] = s.people
     }
     return {
       name: g.name,

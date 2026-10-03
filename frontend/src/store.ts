@@ -1,10 +1,10 @@
 import { defineStore } from 'pinia'
-import { computed, ref, watch, type InjectionKey } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api, ApiError, type ScenarioDoc, type ScenarioSummary } from './api'
 import { todayIso } from './lib/format'
 import { validate } from './lib/validate'
 
-/** Sidebar list of scenarios. */
+/** Sidebar list of plans (scenarios in the code and API). */
 export const useScenarioList = defineStore('scenarioList', () => {
   const items = ref<ScenarioSummary[]>([])
   const loaded = ref(false)
@@ -15,13 +15,7 @@ export const useScenarioList = defineStore('scenarioList', () => {
   }
 
   async function create() {
-    const doc = await api.createScenario('New scenario', todayIso())
-    await refresh()
-    return doc.id
-  }
-
-  async function createSample() {
-    const doc = await api.createSample()
+    const doc = await api.createScenario('New plan', todayIso())
     await refresh()
     return doc.id
   }
@@ -48,7 +42,7 @@ export const useScenarioList = defineStore('scenarioList', () => {
     s.taskCount = doc.tasks.length
   }
 
-  return { items, loaded, refresh, create, createSample, copy, remove, updated }
+  return { items, loaded, refresh, create, copy, remove, updated }
 })
 
 export type SaveState = 'saved' | 'pending' | 'saving' | 'invalid' | 'error' | 'conflict'
@@ -236,9 +230,7 @@ function scenarioStore() {
 
 /** The open scenario. */
 export const useScenario = defineStore('scenario', scenarioStore)
-/** The open scenario's what-if: a separate copy, edited and saved the same way. */
-export const useWhatIf = defineStore('whatIf', scenarioStore)
+/** The open plan's scenario (an alternative): a separate copy, saved the same way. Only its teams and their work can change. */
+export const useAlternative = defineStore('alternative', scenarioStore)
 
-export type ScenarioStore = ReturnType<typeof useScenario> | ReturnType<typeof useWhatIf>
-/** Which store the inputs grid edits; the open scenario unless a parent provides another. */
-export const scenarioStoreKey: InjectionKey<ScenarioStore> = Symbol('scenarioStore')
+export type ScenarioStore = ReturnType<typeof useScenario> | ReturnType<typeof useAlternative>

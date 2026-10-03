@@ -24,7 +24,7 @@ const props = defineProps<{
   error?: (row: GridRow, col: GridColumn) => string | undefined
   /** Tooltip for a cell without an error. */
   hint?: (row: GridRow, col: GridColumn) => string | undefined
-  /** Marks a cell that differs from a baseline (the what-if's original); the text is shown on hover. */
+  /** Marks a cell that differs from a baseline (a scenario from its plan); the text is shown on hover. */
   changed?: (row: GridRow, col: GridColumn) => string | undefined
   /** Clipboard text for 'custom' columns. */
   copyText?: (row: GridRow, col: GridColumn) => string

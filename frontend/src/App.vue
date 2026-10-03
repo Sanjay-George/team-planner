@@ -4,14 +4,18 @@ import ConfirmDialog from 'primevue/confirmdialog'
 import Toast from 'primevue/toast'
 import { useToast } from 'primevue/usetoast'
 import type { ToastMessageOptions } from 'primevue/toast'
+import { useRoute } from 'vue-router'
 import ScenarioSidebar from './components/shell/ScenarioSidebar.vue'
-import { useScenario } from './store'
+import { useAlternative, useScenario } from './store'
 
-const store = useScenario()
+const plan = useScenario()
+const scenario = useAlternative()
+const route = useRoute()
 const toast = useToast()
 
+/** Undoes on the tab the change was made on: the scenario's own tab, or the plan anywhere else. */
 function undo(message: ToastMessageOptions) {
-  store.undo()
+  ;(route.params.tab === 'scenario' ? scenario : plan).undo()
   toast.remove(message)
 }
 </script>

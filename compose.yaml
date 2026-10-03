@@ -9,6 +9,10 @@ x-db-env: &db-env
   QUARKUS_DATASOURCE_USERNAME: ${DB_USER:-planner}
   QUARKUS_DATASOURCE_PASSWORD: ${DB_PASSWORD:-planner}
 
+x-solver-env: &solver-env
+  SOLVER_TIME_LIMIT: ${SOLVER_TIME_LIMIT:-30s}
+  SOLVER_UNIMPROVED_LIMIT: ${SOLVER_UNIMPROVED_LIMIT:-10s}
+
 services:
   db:
     image: postgres:17-alpine
@@ -38,7 +42,7 @@ services:
       -Ddebug=5005 -DdebugHost=0.0.0.0
       -Dquarkus.test.continuous-testing=disabled
     environment:
-      <<: *db-env
+      <<: [*db-env, *solver-env]
       # Profile-specific env var; outranks the plain QUARKUS_DATASOURCE_JDBC_URL in the test profile
       _TEST_QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://db:5432/teamplanner_test
     ports:
@@ -74,7 +78,7 @@ services:
     build: .
     image: team-planner:latest
     environment:
-      <<: *db-env
+      <<: [*db-env, *solver-env]
     ports:
       - "${APP_BIND:-127.0.0.1}:${APP_PORT:-58090}:8080"
     depends_on:

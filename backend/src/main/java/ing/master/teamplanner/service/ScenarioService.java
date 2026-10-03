@@ -7,7 +7,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -55,7 +57,7 @@ public class ScenarioService {
     public ScenarioDoc get(UUID id) {
         Scenario s = Scenario.findById(id);
         if (s == null) {
-            throw new NotFoundException("Scenario not found");
+            throw new NotFoundException("Plan not found");
         }
         List<ResourceGroup> groups = ResourceGroup.list("scenarioId = ?1 order by sortIndex", id);
         List<Project> projects = Project.list("scenarioId = ?1 order by sortIndex", id);
@@ -90,7 +92,7 @@ public class ScenarioService {
 
     @Transactional
     public ScenarioDoc create(CreateScenario req) {
-        String name = req == null || req.name() == null || req.name().isBlank() ? "New scenario" : req.name();
+        String name = req == null || req.name() == null || req.name().isBlank() ? "New plan" : req.name();
         LocalDate start = req == null || req.startDate() == null ? LocalDate.now() : req.startDate();
         ScenarioDoc doc = new ScenarioDoc(null, name, start, null, null, 0, null, List.of(), List.of(), List.of());
         return get(insert(doc, null));
@@ -105,12 +107,15 @@ public class ScenarioService {
     public ScenarioDoc save(UUID id, ScenarioDoc incoming) {
         Scenario s = Scenario.findById(id, LockModeType.PESSIMISTIC_WRITE);
         if (s == null) {
-            throw new NotFoundException("Scenario not found");
+            throw new NotFoundException("Plan not found");
         }
         if (incoming.version() != s.version) {
-            throw new Conflict("Someone else saved this scenario in the meantime. Reload to see their changes.");
+            throw new Conflict("Someone else saved this in the meantime. Reload to see their changes.");
         }
         ScenarioDoc doc = withIds(incoming);
+        if (s.whatIfOf != null) {
+            doc = inLine(get(s.whatIfOf), doc, true);
+        }
         List<String> errors = ScenarioValidator.validate(doc);
         if (!errors.isEmpty()) {
             throw new ValidationFailed(errors);
@@ -132,24 +137,117 @@ public class ScenarioService {
         return get(insert(copyOf(src, name == null || name.isBlank() ? src.name() + " (copy)" : name, id), id));
     }
 
+    /** The scenario's alternative, in line with the scenario's current projects and tasks. */
     @Transactional
-    public ScenarioDoc whatIf(UUID id) {
+    public ScenarioDoc alternative(UUID id) {
         Scenario s = Scenario.find("whatIfOf", id).firstResult();
         if (s == null) {
-            throw new NotFoundException("No what-if yet");
+            throw new NotFoundException("No scenario yet");
         }
-        return get(s.id);
+        return synced(s.id);
     }
 
-    /** A copy with the same keys, so plans can be matched task by task. Replaces the existing what-if. */
+    /**
+     * The scenario. An alternative is first brought in line with its original: only its teams and their work on each
+     * task are its own, so the two plans differ only in resources.
+     */
     @Transactional
-    public ScenarioDoc createWhatIf(UUID id) {
+    public ScenarioDoc synced(UUID id) {
+        Scenario s = Scenario.findById(id, LockModeType.PESSIMISTIC_WRITE);
+        if (s == null) {
+            throw new NotFoundException("Plan not found");
+        }
+        ScenarioDoc doc = get(id);
+        if (s.whatIfOf == null) {
+            return doc;
+        }
+        ScenarioDoc original = get(s.whatIfOf);
+        ScenarioDoc merged = inLine(original, doc, true);
+        if (!ScenarioValidator.validate(merged).isEmpty()) {
+            merged = inLine(original, doc, false);
+        }
+        if (sameContent(doc, merged)) {
+            return doc;
+        }
+        s.startDate = merged.startDate();
+        s.parallelPct = merged.parallelPct();
+        s.version++;
+        s.updatedAt = Instant.now();
+        // The rows read above are still attached; detach them so the new rows can reuse their ids.
+        em.flush();
+        em.clear();
+        deleteChildren(id);
+        insertChildren(id, merged);
+        em.flush();
+        return get(id);
+    }
+
+    /** A copy with the same keys, so plans can be matched task by task. Replaces the existing alternative. */
+    @Transactional
+    public ScenarioDoc createAlternative(UUID id) {
         ScenarioDoc src = get(id);
         Scenario.delete("whatIfOf", id);
         em.flush();
-        UUID copyId = insert(copyOf(src, "What if", null), null);
+        UUID copyId = insert(copyOf(src, "Scenario", null), null);
         Scenario.<Scenario>findById(copyId).whatIfOf = id;
         return get(copyId);
+    }
+
+    /**
+     * {@code alt} brought in line with {@code original}: projects, tasks, dependencies and dates come from the original,
+     * with {@code alt}'s ids where the key matches. When {@code keepTeams}, the teams and each task's demands on them
+     * (person-days, max people) are {@code alt}'s own; a task new in the original brings its demands on teams the
+     * alternative still has. Otherwise everything is the original's.
+     */
+    static ScenarioDoc inLine(ScenarioDoc original, ScenarioDoc alt, boolean keepTeams) {
+        Map<UUID, UUID> idOfKey = new HashMap<>();
+        list(alt.groups()).forEach(g -> idOfKey.put(g.key(), g.id()));
+        list(alt.projects()).forEach(p -> idOfKey.put(p.key(), p.id()));
+        Map<UUID, TaskDto> altTask = new HashMap<>();
+        for (TaskDto t : list(alt.tasks())) {
+            idOfKey.put(t.key(), t.id());
+            altTask.put(t.key(), t);
+        }
+        UnaryOperator<UUID> idOf = key -> idOfKey.computeIfAbsent(key, k -> UUID.randomUUID());
+
+        List<GroupDto> groups = keepTeams ? list(alt.groups()) : original.groups().stream()
+                .map(g -> new GroupDto(idOf.apply(g.key()), g.key(), g.name(), g.capacity())).toList();
+        Map<UUID, UUID> groupIdOfKey = new HashMap<>();
+        groups.forEach(g -> groupIdOfKey.put(g.key(), g.id()));
+        Map<UUID, UUID> originalGroupKey = new HashMap<>();
+        original.groups().forEach(g -> originalGroupKey.put(g.id(), g.key()));
+        Map<UUID, UUID> remap = new HashMap<>();
+        original.projects().forEach(p -> remap.put(p.id(), idOf.apply(p.key())));
+        original.tasks().forEach(t -> remap.put(t.id(), idOf.apply(t.key())));
+
+        List<ProjectDto> projects = original.projects().stream().map(p -> new ProjectDto(remap.get(p.id()), p.key(),
+                p.name(), p.priority(), p.deadline(), p.earliestStart(), p.color())).toList();
+        List<TaskDto> tasks = original.tasks().stream().map(t -> {
+            TaskDto own = keepTeams ? altTask.get(t.key()) : null;
+            List<DemandDto> demands = own != null
+                    ? list(own.demands()).stream().filter(d -> groupIdOfKey.containsValue(d.groupId())).toList()
+                    : t.demands().stream()
+                            .filter(d -> groupIdOfKey.containsKey(originalGroupKey.get(d.groupId())))
+                            .map(d -> new DemandDto(groupIdOfKey.get(originalGroupKey.get(d.groupId())), d.effort(),
+                                    d.people()))
+                            .toList();
+            return new TaskDto(remap.get(t.id()), t.key(), remap.get(t.projectId()), t.name(), demands,
+                    t.dependsOn().stream().map(remap::get).toList(), t.deadline(), t.parallelPct());
+        }).toList();
+        return new ScenarioDoc(alt.id(), alt.name(), original.startDate(), original.parallelPct(), alt.parentId(),
+                alt.version(), alt.updatedAt(), groups, projects, tasks);
+    }
+
+    /** Same inputs; the order of a task's dependencies doesn't matter. */
+    private static boolean sameContent(ScenarioDoc a, ScenarioDoc b) {
+        return Objects.equals(a.startDate(), b.startDate()) && Objects.equals(a.parallelPct(), b.parallelPct())
+                && a.groups().equals(b.groups()) && a.projects().equals(b.projects())
+                && sortedDeps(a.tasks()).equals(sortedDeps(b.tasks()));
+    }
+
+    private static List<TaskDto> sortedDeps(List<TaskDto> tasks) {
+        return tasks.stream().map(t -> new TaskDto(t.id(), t.key(), t.projectId(), t.name(), t.demands(),
+                t.dependsOn().stream().sorted().toList(), t.deadline(), t.parallelPct())).toList();
     }
 
     /** {@code src} with new ids and the same keys. */
@@ -173,7 +271,7 @@ public class ScenarioService {
     @Transactional
     public void delete(UUID id) {
         if (!Scenario.deleteById(id)) {
-            throw new NotFoundException("Scenario not found");
+            throw new NotFoundException("Plan not found");
         }
     }
 

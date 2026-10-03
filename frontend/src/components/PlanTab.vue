@@ -11,7 +11,7 @@ import PlanTimeline from './plan/PlanTimeline.vue'
 
 const store = useScenario()
 const plan = usePlan(() => store.doc?.id)
-const { run, result, solving } = plan
+const { run, result, solving, elapsed } = plan
 const saveError = ref('')
 const loaded = ref(false)
 const error = computed(() => saveError.value || plan.error.value)
@@ -61,9 +61,9 @@ const finishedAgo = computed(() => {
   <section class="plan">
     <div class="plan-bar">
       <Button :label="result ? 'Plan again' : 'Plan it'" icon="pi pi-play" :loading="solving" :disabled="solving" @click="solve" />
-      <Button v-if="solving" label="Stop, keep best so far" icon="pi pi-stop" severity="secondary" outlined
+      <Button v-if="solving" label="Stop" icon="pi pi-stop" severity="secondary" outlined
               @click="plan.stop()" />
-      <span v-if="solving" class="muted">Looking for a better plan — takes up to 10 seconds.</span>
+      <span v-if="solving" class="muted">Looking for a better plan · {{ elapsed }} s. Stop any time to keep the best so far.</span>
       <span v-else-if="run?.run.status === 'DONE'" class="muted">Planned {{ finishedAgo }}.</span>
       <span class="spacer" />
       <template v-if="result">

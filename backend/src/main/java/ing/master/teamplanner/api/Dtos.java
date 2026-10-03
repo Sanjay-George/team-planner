@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+
 /** JSON shapes shared by the REST API, run snapshots and run results. */
 public final class Dtos {
 
@@ -66,7 +68,9 @@ public final class Dtos {
                              List<AllocSegment> allocations, LocalDate deadline, Integer lateDays) {
     }
 
-    public record AllocSegment(UUID groupId, LocalDate from, LocalDate to, int fromDay, int toDay, double fte) {
+    /** {@code people} of the team on the task from {@code from} to {@code to}; runs saved before M2 call it "fte". */
+    public record AllocSegment(UUID groupId, LocalDate from, LocalDate to, int fromDay, int toDay,
+                               @JsonAlias("fte") double people) {
     }
 
     public record ProjectResult(UUID projectId, UUID projectKey, String name, int priority, LocalDate start,
@@ -76,7 +80,8 @@ public final class Dtos {
     public record GroupLoad(UUID groupId, UUID groupKey, String name, double capacity, List<LoadSegment> load) {
     }
 
-    public record LoadSegment(LocalDate from, LocalDate to, int fromDay, int toDay, double fte) {
+    /** {@code people} of the team busy; runs saved before M2 call it "fte". */
+    public record LoadSegment(LocalDate from, LocalDate to, int fromDay, int toDay, @JsonAlias("fte") double people) {
     }
 
     public record ErrorBody(String message, List<String> errors) {

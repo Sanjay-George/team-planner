@@ -2,8 +2,14 @@ import type { PlanResult, ScenarioDoc } from '../../api'
 
 export const DAY_MS = 86_400_000
 
-/** Zoom and sideways scroll shared by two timelines; {@code from} is the timeline that changed it last. */
-export interface TimelineLink { px: number; left: number; preset: string | null; from: symbol | null }
+/**
+ * Zoom, sideways scroll, view, search and collapsed rows shared by two timelines; {@code from} is the timeline that
+ * changed the zoom or scroll last. {@code collapsed} holds project keys and "team:" + team keys.
+ */
+export interface TimelineLink {
+  px: number; left: number; preset: string | null; from: symbol | null; view?: string; query?: string
+  collapsed?: Set<string>
+}
 
 /** A badge on a task or project, e.g. "+3 d" (finishes 3 working days later than in the other plan). */
 export interface TimelineMark { text: string; tone: 'better' | 'worse' | 'changed' | 'new' | 'gone' }
@@ -100,14 +106,14 @@ export function busyWith(result: PlanResult, groupIds: string[], fromDay: number
     for (const a of other.allocations) {
       if (!groupIds.includes(a.groupId)) continue
       const days = Math.min(a.toDay, toDay) - Math.max(a.fromDay, fromDay) + 1
-      if (days > 0) overlap.set(other.name, (overlap.get(other.name) ?? 0) + days * a.fte)
+      if (days > 0) overlap.set(other.name, (overlap.get(other.name) ?? 0) + days * a.people)
     }
   }
   return [...overlap.entries()].sort((a, b) => b[1] - a[1]).map(e => e[0])
 }
 
 /** One stretch of a team's time with the same tasks on it, stacked bottom-up. */
-export interface Slice { fromDay: number; toDay: number; parts: { taskId: string; projectId: string; fte: number; y0: number }[] }
+export interface Slice { fromDay: number; toDay: number; parts: { taskId: string; projectId: string; people: number; y0: number }[] }
 
 /** A team's load split by task, in the order the projects and tasks are listed. */
 export function teamSlices(result: PlanResult, groupId: string): Slice[] {
@@ -123,13 +129,13 @@ export function teamSlices(result: PlanResult, groupId: string): Slice[] {
     if (!active.length) continue
     let y = 0
     const parts = active.map(a => {
-      const p = { taskId: a.taskId, projectId: a.projectId, fte: a.fte, y0: y }
-      y += a.fte
+      const p = { taskId: a.taskId, projectId: a.projectId, people: a.people, y0: y }
+      y += a.people
       return p
     })
     const last = out[out.length - 1]
     const same = last && last.toDay + 1 === from && last.parts.length === parts.length
-      && last.parts.every((p, k) => p.taskId === parts[k].taskId && Math.abs(p.fte - parts[k].fte) < 1e-9)
+      && last.parts.every((p, k) => p.taskId === parts[k].taskId && Math.abs(p.people - parts[k].people) < 1e-9)
     if (same) last.toDay = to
     else out.push({ fromDay: from, toDay: to, parts })
   }
@@ -141,6 +147,6 @@ export function utilisation(result: PlanResult, groupId: string): number | null 
   const g = result.groups.find(x => x.groupId === groupId)
   const lastDay = Math.max(-1, ...result.tasks.map(t => t.endDay ?? -1))
   if (!g || !(g.capacity > 0) || lastDay < 0) return null
-  const busy = g.load.reduce((sum, s) => sum + s.fte * (Math.min(s.toDay, lastDay) - s.fromDay + 1), 0)
+  const busy = g.load.reduce((sum, s) => sum + s.people * (Math.min(s.toDay, lastDay) - s.fromDay + 1), 0)
   return busy / (g.capacity * (lastDay + 1))
 }

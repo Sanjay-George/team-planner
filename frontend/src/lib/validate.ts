@@ -1,5 +1,5 @@
 import type { ScenarioDoc, Task } from '../api'
-import { isWhole } from './crew'
+import { isWhole } from './people'
 import { hasTwoDecimalsAtMost } from './format'
 
 /** Mirrors backend ScenarioValidator, but points at cells so the grid can mark them. */
@@ -29,9 +29,9 @@ export function validate(doc: ScenarioDoc): Issue[] {
   const add = (table: Table, rowId: string, col: string, where: string, message: string) =>
     out.push({ table, rowId, col, where, message })
 
-  if (!doc.name.trim()) add('scenario', doc.id, 'name', 'Scenario', 'Give the scenario a name.')
-  if (!doc.startDate) add('scenario', doc.id, 'startDate', 'Scenario', 'Pick the date the plan starts.')
-  if (!isPercent(doc.parallelPct)) add('scenario', doc.id, 'parallelPct', 'Scenario', 'The default parallel share must be a whole number from 0 to 100%.')
+  if (!doc.name.trim()) add('scenario', doc.id, 'name', 'Plan', 'Give the plan a name.')
+  if (!doc.startDate) add('scenario', doc.id, 'startDate', 'Plan', 'Pick the date the plan starts.')
+  if (!isPercent(doc.parallelPct)) add('scenario', doc.id, 'parallelPct', 'Plan', 'The default parallel share must be a whole number from 0 to 100%.')
 
   const groups = new Map(doc.groups.map(g => [g.id, g]))
   for (const g of doc.groups) {
@@ -67,8 +67,6 @@ export function validate(doc: ScenarioDoc): Issue[] {
         add('tasks', t.id, peopleCol(g.id), w, 'Max people must be 1 or more.')
       } else if (!isWhole(d.people)) {
         add('tasks', t.id, peopleCol(g.id), w, 'Use whole people.')
-      } else if (typeof g.capacity === 'number' && d.people > g.capacity) {
-        add('tasks', t.id, peopleCol(g.id), w, `Max people can't be more than the team size (${g.capacity}).`)
       }
     }
   }

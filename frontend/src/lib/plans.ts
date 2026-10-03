@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api, sleep, type RunDetail } from '../api'
 
 /**
@@ -65,12 +65,32 @@ export function usePlan(scenarioId: () => string | undefined) {
     if (run.value?.run.status === 'SOLVING') void api.stopRun(run.value.run.id)
   }
 
-  onBeforeUnmount(() => (alive = false))
+  const solving = computed(() => run.value?.run.status === 'SOLVING')
+
+  /** Seconds since the running plan started; the time limit is set on the server. */
+  const elapsed = ref(0)
+  let ticker: ReturnType<typeof setInterval> | undefined
+  const tick = () => {
+    const at = run.value?.run.startedAt
+    elapsed.value = at ? Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 1000)) : 0
+  }
+  watch(solving, on => {
+    clearInterval(ticker)
+    if (on) {
+      tick()
+      ticker = setInterval(tick, 1000)
+    }
+  }, { immediate: true })
+
+  onBeforeUnmount(() => {
+    alive = false
+    clearInterval(ticker)
+  })
 
   return {
     run, loading, error, doneRunId,
     result: computed(() => run.value?.result ?? null),
-    solving: computed(() => run.value?.run.status === 'SOLVING'),
+    solving, elapsed,
     refresh, solve, stop,
   }
 }
