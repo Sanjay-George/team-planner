@@ -18,10 +18,14 @@ export interface Task {
   demands: Demand[]; dependsOn: string[]; deadline: string | null; parallelPct: number | null
   excluded?: boolean
 }
+/** Nobody works from {@code from} to {@code to}, both included. */
+export interface Holiday { from: string; to: string; name: string }
 export interface ScenarioDoc {
   id: string; name: string; startDate: string; parallelPct: number; parentId: string | null
   version: number; updatedAt: string
   groups: Group[]; projects: Project[]; tasks: Task[]
+  /** Days nobody works, besides weekends. */
+  holidays: Holiday[]
 }
 export interface LatestProject {
   key: string; name: string; color: string | null; priority: number
@@ -59,6 +63,8 @@ export interface GroupLoad { groupId: string; groupKey: string; name: string; ca
 export interface PlanResult {
   score: string; feasible: boolean; startDate: string; endDate: string | null; unfinishedTasks: number
   tasks: TaskResult[]; projects: ProjectResult[]; groups: GroupLoad[]
+  /** The holidays the plan was made with; missing in runs saved before holidays existed. */
+  holidays?: Holiday[] | null
 }
 export interface RunDetail { run: RunSummary; result: PlanResult | null; error: string | null }
 

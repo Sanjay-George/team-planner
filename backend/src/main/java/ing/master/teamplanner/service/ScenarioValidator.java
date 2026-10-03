@@ -12,6 +12,7 @@ import java.util.UUID;
 
 import ing.master.teamplanner.api.Dtos.DemandDto;
 import ing.master.teamplanner.api.Dtos.GroupDto;
+import ing.master.teamplanner.api.Dtos.HolidayDto;
 import ing.master.teamplanner.api.Dtos.ProjectDto;
 import ing.master.teamplanner.api.Dtos.ScenarioDoc;
 import ing.master.teamplanner.api.Dtos.TaskDto;
@@ -31,6 +32,17 @@ public final class ScenarioValidator {
         }
         if (doc.parallelPct() != null && !percent(doc.parallelPct())) {
             errors.add("The default parallel share must be between 0 and 100%.");
+        }
+
+        for (HolidayDto h : list(doc.holidays())) {
+            String label = blank(h.name()) ? "A holiday" : "Holiday \"" + h.name() + "\"";
+            if (h.from() == null || h.to() == null) {
+                errors.add(label + " needs a first and a last day.");
+            } else if (h.to().isBefore(h.from())) {
+                errors.add(label + " ends before it starts.");
+            } else if (h.to().isAfter(h.from().plusYears(1))) {
+                errors.add(label + " is longer than a year.");
+            }
         }
 
         Map<UUID, GroupDto> groups = new HashMap<>();

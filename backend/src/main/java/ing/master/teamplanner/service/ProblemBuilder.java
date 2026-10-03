@@ -6,14 +6,17 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.UUID;
 
 import ing.master.teamplanner.api.Dtos.DemandDto;
 import ing.master.teamplanner.api.Dtos.GroupDto;
+import ing.master.teamplanner.api.Dtos.HolidayDto;
 import ing.master.teamplanner.api.Dtos.ProjectDto;
 import ing.master.teamplanner.api.Dtos.ScenarioDoc;
 import ing.master.teamplanner.api.Dtos.TaskDto;
@@ -39,7 +42,7 @@ public final class ProblemBuilder {
     /** Plans {@code doc} without what it leaves out; the result's tasks and projects are the ones left. */
     public static Built build(ScenarioDoc full, List<UUID> warmStartTaskKeys) {
         ScenarioDoc doc = ScenarioService.inPlan(full);
-        WorkCalendar cal = new WorkCalendar(doc.startDate());
+        WorkCalendar cal = new WorkCalendar(doc.startDate(), holidayDates(doc.holidays()));
         List<GroupDto> groups = doc.groups();
         List<ProjectDto> projects = doc.projects();
         List<TaskDto> tasks = doc.tasks();
@@ -192,6 +195,15 @@ public final class ProblemBuilder {
             result.add(pos, t);
         }
         return result.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    /** Every date in the holidays (validated: both ends set, in order). */
+    public static Set<LocalDate> holidayDates(List<HolidayDto> holidays) {
+        Set<LocalDate> dates = new HashSet<>();
+        for (HolidayDto h : nullSafe(holidays)) {
+            h.from().datesUntil(h.to().plusDays(1)).forEach(dates::add);
+        }
+        return dates;
     }
 
     /** Whole people (validated); null counts as nobody. */

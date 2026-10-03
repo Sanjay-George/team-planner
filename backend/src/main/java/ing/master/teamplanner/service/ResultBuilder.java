@@ -104,7 +104,8 @@ public final class ResultBuilder {
 
         LocalDate endDate = lastDay >= 0 ? cal.dateOf(lastDay) : null;
         return new PlanResult(score.toString(), score.isFeasible(), cal.dateOf(0), endDate, r.unfinished(),
-                taskResults, projectResults, groupLoads);
+                taskResults, projectResults, groupLoads,
+                built.doc().holidays() == null ? List.of() : built.doc().holidays());
     }
 
     private static LocalDate date(WorkCalendar cal, Integer day) {

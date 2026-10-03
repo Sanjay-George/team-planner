@@ -30,6 +30,7 @@ import ing.master.teamplanner.api.ApiExceptions.ValidationFailed;
 import ing.master.teamplanner.api.Dtos.CreateScenario;
 import ing.master.teamplanner.api.Dtos.DemandDto;
 import ing.master.teamplanner.api.Dtos.GroupDto;
+import ing.master.teamplanner.api.Dtos.HolidayDto;
 import ing.master.teamplanner.api.Dtos.LatestProject;
 import ing.master.teamplanner.api.Dtos.LatestRun;
 import ing.master.teamplanner.api.Dtos.PlanResult;
@@ -161,14 +162,32 @@ public class ScenarioService {
                         p.earliestStart, p.color, p.excluded)).toList(),
                 tasks.stream().map(t -> new TaskDto(t.id, t.key, t.projectId, t.name,
                         demandsByTask.getOrDefault(t.id, List.of()),
-                        depsByTask.getOrDefault(t.id, List.of()), t.deadline, t.parallelPct, t.excluded)).toList());
+                        depsByTask.getOrDefault(t.id, List.of()), t.deadline, t.parallelPct, t.excluded)).toList(),
+                readHolidays(s.holidays));
+    }
+
+    private List<HolidayDto> readHolidays(String text) {
+        try {
+            return text == null ? List.of() : List.of(json.readValue(text, HolidayDto[].class));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private String writeHolidays(List<HolidayDto> holidays) {
+        try {
+            return json.writeValueAsString(list(holidays));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Transactional
     public ScenarioDoc create(CreateScenario req) {
         String name = req == null || req.name() == null || req.name().isBlank() ? "New plan" : req.name();
         LocalDate start = req == null || req.startDate() == null ? LocalDate.now() : req.startDate();
-        ScenarioDoc doc = new ScenarioDoc(null, name, start, null, null, 0, null, List.of(), List.of(), List.of());
+        ScenarioDoc doc = new ScenarioDoc(null, name, start, null, null, 0, null, List.of(), List.of(), List.of(),
+                List.of());
         return get(insert(doc, null));
     }
 
@@ -197,6 +216,7 @@ public class ScenarioService {
         s.name = doc.name();
         s.startDate = doc.startDate();
         s.parallelPct = doc.parallelPct();
+        s.holidays = writeHolidays(doc.holidays());
         s.version++;
         s.updatedAt = Instant.now();
         deleteChildren(id);
@@ -246,6 +266,7 @@ public class ScenarioService {
         }
         s.startDate = merged.startDate();
         s.parallelPct = merged.parallelPct();
+        s.holidays = writeHolidays(merged.holidays());
         s.version++;
         s.updatedAt = Instant.now();
         // The rows read above are still attached; detach them so the new rows can reuse their ids.
@@ -324,7 +345,7 @@ public class ScenarioService {
 
     /**
      * {@code alt} brought in line with {@code original}: which projects and tasks exist, their names, order, colours,
-     * dependencies and parallel shares, and the plan's start date and default parallel share come from the original,
+     * dependencies and parallel shares, and the plan's start date, default parallel share and holidays come from the original,
      * with {@code alt}'s ids where the key matches. When {@code keepOwn}, {@code alt} keeps its own teams, each task's
      * demands on them (person-days, max people), each project's priority, deadline and "not before" date, each task's
      * deadline, and which projects and tasks it leaves out; a project or task new in the original brings the original's
@@ -374,12 +395,13 @@ public class ScenarioService {
                     t.parallelPct(), own != null && own.excluded());
         }).toList();
         return new ScenarioDoc(alt.id(), alt.name(), original.startDate(), original.parallelPct(), alt.parentId(),
-                alt.version(), alt.updatedAt(), groups, projects, tasks);
+                alt.version(), alt.updatedAt(), groups, projects, tasks, list(original.holidays()));
     }
 
     /** Same inputs; the order of a task's dependencies doesn't matter. */
     private static boolean sameContent(ScenarioDoc a, ScenarioDoc b) {
         return Objects.equals(a.startDate(), b.startDate()) && Objects.equals(a.parallelPct(), b.parallelPct())
+                && list(a.holidays()).equals(list(b.holidays()))
                 && a.groups().equals(b.groups()) && a.projects().equals(b.projects())
                 && sortedDeps(a.tasks()).equals(sortedDeps(b.tasks()));
     }
@@ -409,7 +431,8 @@ public class ScenarioService {
                         t.demands().stream().map(d -> new DemandDto(remap.get(d.groupId()), d.effort(),
                                 d.people())).toList(),
                         t.dependsOn().stream().map(remap::get).toList(), t.deadline(), t.parallelPct(),
-                        t.excluded())).toList());
+                        t.excluded())).toList(),
+                list(src.holidays()));
     }
 
     /**
@@ -447,7 +470,7 @@ public class ScenarioService {
                 .toList();
         List<TaskDto> tasks = list(doc.tasks()).stream().filter(t -> !out.contains(t.id())).toList();
         return new ScenarioDoc(doc.id(), doc.name(), doc.startDate(), doc.parallelPct(), doc.parentId(), doc.version(),
-                doc.updatedAt(), doc.groups(), projects, tasks);
+                doc.updatedAt(), doc.groups(), projects, tasks, doc.holidays());
     }
 
     @Transactional
@@ -468,6 +491,7 @@ public class ScenarioService {
         s.name = doc.name();
         s.startDate = doc.startDate();
         s.parallelPct = doc.parallelPct();
+        s.holidays = writeHolidays(doc.holidays());
         s.parentId = parentId;
         s.createdAt = Instant.now();
         s.updatedAt = s.createdAt;
@@ -565,7 +589,7 @@ public class ScenarioService {
         }
         int parallel = d.parallelPct() != null ? d.parallelPct() : DEFAULT_PARALLEL_PCT;
         return new ScenarioDoc(d.id(), d.name(), d.startDate(), parallel, d.parentId(), d.version(), d.updatedAt(),
-                groups, projects, tasks);
+                groups, projects, tasks, list(d.holidays()));
     }
 
     private Map<UUID, Long> counts(String jpql) {

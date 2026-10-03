@@ -64,6 +64,7 @@ const HISTORY_LIMIT = 100
 function contentOf(d: ScenarioDoc) {
   return JSON.stringify({
     name: d.name, startDate: d.startDate, parallelPct: d.parallelPct, groups: d.groups, projects: d.projects, tasks: d.tasks,
+    holidays: d.holidays,
   })
 }
 
@@ -202,7 +203,7 @@ function scenarioStore() {
   function restore(c: string) {
     const d = doc.value
     if (!d) return
-    const parsed = JSON.parse(c) as Pick<ScenarioDoc, 'name' | 'startDate' | 'parallelPct' | 'groups' | 'projects' | 'tasks'>
+    const parsed = JSON.parse(c) as Pick<ScenarioDoc, 'name' | 'startDate' | 'parallelPct' | 'groups' | 'projects' | 'tasks' | 'holidays'>
     current = c
     d.name = parsed.name
     d.startDate = parsed.startDate
@@ -210,6 +211,7 @@ function scenarioStore() {
     d.groups = parsed.groups
     d.projects = parsed.projects
     d.tasks = parsed.tasks
+    d.holidays = parsed.holidays
   }
 
   const canUndo = computed(() => past.value.length > 0 || content.value !== current)

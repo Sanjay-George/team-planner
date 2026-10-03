@@ -8,7 +8,7 @@ import { DEFAULT_PARALLEL_PCT } from '../../lib/people'
 import { formatDate, formatNumber, todayIso } from '../../lib/format'
 import { flash } from '../../lib/reveal'
 import ChangeTag from './ChangeTag.vue'
-import { busyWith, DAY_MS, isoOf, isoWeek, readiness, teamSlices, utc, utilisation, workCalendar, type Readiness } from './insights'
+import { busyWith, DAY_MS, holidayDates, isoOf, isoWeek, readiness, teamSlices, utc, utilisation, workCalendar, type Readiness } from './insights'
 import { dayChange } from './summary'
 
 /**
@@ -79,7 +79,7 @@ interface Side {
 function sideOf(key: 'a' | 'b', result: PlanResult, doc: ScenarioDoc): Side {
   return {
     key, result, doc,
-    cal: workCalendar(result.startDate),
+    cal: workCalendar(result.startDate, result.holidays),
     taskByKey: new Map(result.tasks.map(t => [t.taskKey, t])),
     projectByKey: new Map(result.projects.map(p => [p.projectKey, p])),
     groupByKey: new Map(doc.groups.map(g => [g.key, g])),
@@ -193,6 +193,52 @@ const weekends = computed(() => {
   return out
 })
 
+/** Holidays of the plan (B always has A's). */
+const holidays = computed(() => (props.result.holidays ?? []).map(h => ({ ...h, left: x(h.from), width: xEnd(h.to) - x(h.from) })))
+const holidayOn = computed(() => holidayDates(props.result.holidays))
+/** "Weekend" or the holiday's name on a day nobody works, else null. */
+function dayOff(date: string): string | null {
+  const dow = new Date(utc(date)).getUTCDay()
+  if (dow === 0 || dow === 6) return 'Weekend'
+  const h = holidayOn.value.get(date)
+  return h === undefined ? null : h.trim() || 'Holiday'
+}
+
+/**
+ * Stretches nobody works through a holiday, widened over the weekends next to it, in pixels. Bars, waits and loads are
+ * cut there, so a task that runs across Christmas shows as paused rather than worked through.
+ */
+const offBlocks = computed(() => {
+  const days = [...holidayOn.value.keys()].sort()
+  const out: { left: number; right: number }[] = []
+  const isWeekend = (t: number) => [0, 6].includes(new Date(t).getUTCDay())
+  for (const d of days) {
+    let from = utc(d), to = utc(d)
+    while (isWeekend(from - DAY_MS)) from -= DAY_MS
+    while (isWeekend(to + DAY_MS) || holidayOn.value.has(isoOf(to + DAY_MS))) to += DAY_MS
+    const left = x(isoOf(from)), right = xEnd(isoOf(to))
+    const last = out[out.length - 1]
+    if (last && left <= last.right + 0.5) last.right = Math.max(last.right, right)
+    else out.push({ left, right })
+  }
+  return out
+})
+/** {@code [left, right)} without the holidays: the pieces to draw, and the holiday stretches cut out between them. */
+function cut(left: number, right: number) {
+  const pieces: { left: number; width: number }[] = []
+  const breaks: { left: number; width: number }[] = []
+  let at = left
+  for (const b of offBlocks.value) {
+    if (b.right <= at || b.left >= right) continue
+    if (b.left > at) pieces.push({ left: at, width: b.left - at })
+    const end = Math.min(b.right, right)
+    breaks.push({ left: Math.max(b.left, at), width: end - Math.max(b.left, at) })
+    at = end
+  }
+  if (right > at) pieces.push({ left: at, width: right - at })
+  return { pieces: pieces.filter(p => p.width > 0.5), breaks: breaks.filter(b => b.width > 0.5) }
+}
+
 const startX = computed(() => x(props.result.startDate))
 const today = todayIso()
 const todayX = computed(() => (utc(today) >= origin.value && utc(today) < lastT.value ? x(today) + px.value / 2 : null))
@@ -229,12 +275,10 @@ function linkNext<T extends { fromDay: number; toDay: number; from: string; next
 const segEnd = (s: { to: string; next?: string }) => (s.next ? x(s.next) : xEnd(s.to))
 
 /** A stretch where a team has nobody on a task although it could run: waiting to start, or paused. */
-interface Gap { fromDay: number; toDay: number; left: number; width: number }
+interface Gap { fromDay: number; toDay: number; pieces: { left: number; width: number }[] }
 function gapsOf(side: Side, segs: Seg[], readyDay: number | null): Gap[] {
-  const gap = (fromDay: number, toDay: number) => {
-    const left = x(side.cal.dateOf(fromDay))
-    return { fromDay, toDay, left, width: x(side.cal.dateOf(toDay + 1)) - left }
-  }
+  const gap = (fromDay: number, toDay: number) =>
+    ({ fromDay, toDay, pieces: cut(x(side.cal.dateOf(fromDay)), x(side.cal.dateOf(toDay + 1))).pieces })
   const out: Gap[] = []
   if (readyDay !== null && segs.length && segs[0].fromDay > readyDay) out.push(gap(readyDay, segs[0].fromDay - 1))
   for (let i = 0; i + 1 < segs.length; i++) {
@@ -437,8 +481,16 @@ const workingDays = (s: Seg) => s.toDay - s.fromDay + 1
 const names = (list: string[], max = 3) =>
   list.length <= max ? list.join(', ') : `${list.slice(0, max).join(', ')} and ${list.length - max} more`
 
-/** A bar shows its people only when there are two or more and there is room for the number. */
-const segLabel = (s: Seg) => (s.people >= 2 - 1e-9 && segEnd(s) - x(s.from) >= 12 ? formatNumber(Math.round(s.people * 10) / 10) : '')
+/**
+ * A bar in pieces around holidays, with the holiday stretches between them. Its people show on the widest piece, when
+ * there are two or more and there is room for the number.
+ */
+function segParts(s: Seg) {
+  const { pieces, breaks } = cut(x(s.from), segEnd(s))
+  const widest = pieces.reduce((w, p, i) => (p.width > pieces[w].width ? i : w), 0)
+  const label = s.people >= 2 - 1e-9 ? formatNumber(Math.round(s.people * 10) / 10) : ''
+  return { breaks, pieces: pieces.map((p, i) => ({ ...p, label: i === widest && p.width >= 12 ? label : '' })) }
+}
 
 function readyText(r: Readiness) {
   const when = formatDate(r.ready)
@@ -532,7 +584,8 @@ function zoomToRow(row: Row) {
 
 // ---- Tooltip ----
 
-interface TipLine { label: string; text: string; icon?: string; strong?: boolean; bad?: boolean; warn?: boolean }
+/** {@code notes}: quieter lines under the text. */
+interface TipLine { label: string; text: string; notes?: string[]; icon?: string; strong?: boolean; bad?: boolean; warn?: boolean }
 interface Tip {
   x: number; y: number; title: string; subtitle?: string; color?: string
   lines?: TipLine[]
@@ -545,7 +598,7 @@ const tip = ref<Tip | null>(null)
 function describe(segs: Seg[]) {
   if (segs.length === 1) {
     const s = segs[0]
-    return `${people(s.people)}, ${short(s.from)} – ${short(s.to)} (${plural(workingDays(s), 'working day')})`
+    return `${people(s.people)} · ${short(s.from)} – ${short(s.to)} · ${plural(workingDays(s), 'working day')}`
   }
   return segs.map(s => `${people(s.people)} ${short(s.from)} – ${short(s.to)}`).join(', then ')
 }
@@ -571,7 +624,11 @@ function taskTip(e: MouseEvent, t: TaskResult, focusGroup?: string): Tip {
   const side = A.value
   const lines: TipLine[] = []
   if (t.start && t.end && t.startDay !== null && t.endDay !== null) {
-    lines.push({ label: 'When', text: `${formatDate(t.start)} – ${formatDate(t.end)} · ${plural(t.endDay - t.startDay + 1, 'working day')}`, strong: true })
+    const off = (props.result.holidays ?? []).filter(h => h.from <= t.end! && h.to >= t.start!).map(h => h.name.trim() || 'a holiday')
+    lines.push({
+      label: 'When', text: `${formatDate(t.start)} – ${formatDate(t.end)} · ${plural(t.endDay - t.startDay + 1, 'working day')}`,
+      notes: off.length ? [`Paused for ${names(off)}`] : undefined, strong: true,
+    })
   } else {
     lines.push({ label: 'When', text: "Can't be planned (a team has no people, or more than 5 years of work).", bad: true })
   }
@@ -583,12 +640,16 @@ function taskTip(e: MouseEvent, t: TaskResult, focusGroup?: string): Tip {
     const d = task?.demands.find(x => x.groupId === g.id)
     const slowed = d && segs.some(s => s.people < d.people - 1e-9)
     const used = segs.reduce((sum, x) => sum + x.people * workingDays(x), 0)
-    const work = d
-      ? ` · ${formatNumber(d.effort)} person-days, max ${formatNumber(d.people)}`
-        + (slowed ? ` (fewer while ${g.name || 'the team'} is busy elsewhere)` : '')
-        + (used > d.effort + 1e-9 ? ` · at ${parallel}% parallel, uses ${formatNumber(used)} of the team's time` : '')
-      : ''
-    lines.push({ label: g.name || 'Team', text: describe(segs) + work, strong: focusGroup === g.id })
+    const notes = d
+      ? [
+          `${formatNumber(d.effort)} person-days of work, at most ${people(d.people)}`,
+          ...(used > d.effort + 1e-9
+            ? [`Takes ${formatNumber(used)} person-days of team time: only ${parallel}% of the work splits between people`]
+            : []),
+          ...(slowed ? [`Fewer people while ${g.name || 'the team'} is busy elsewhere`] : []),
+        ]
+      : []
+    lines.push({ label: g.name || 'Team', text: describe(segs), notes, strong: focusGroup === g.id })
   }
   const r = side.ready.get(t.taskId)
   if (r) {
@@ -688,8 +749,8 @@ function onTaskMove(e: MouseEvent, row: Extract<Row, { kind: 'task' }>) {
 function teamTip(e: MouseEvent, teamKey: string, focusTask?: string): Tip | null {
   const date = dateAt(e.clientX)
   if (!date) return null
-  const dow = new Date(utc(date)).getUTCDay()
-  if (dow === 0 || dow === 6) return { x: e.clientX, y: e.clientY, title: teamName(teamKey), lines: [{ label: formatDate(date), text: 'Weekend' }] }
+  const off = dayOff(date)
+  if (off) return { x: e.clientX, y: e.clientY, title: teamName(teamKey), lines: [{ label: formatDate(date), text: off }] }
   const busyOn = (s: Side) => {
     const load = s.loadByKey.get(teamKey)
     if (!load) return null
@@ -752,10 +813,13 @@ const teamCharts = computed(() => {
         slices.forEach((sl, i) => {
           const x0 = x(s.cal.dateOf(sl.fromDay))
           const x1 = slices[i + 1]?.fromDay === sl.toDay + 1 ? x(s.cal.dateOf(sl.toDay + 1)) : xEnd(s.cal.dateOf(sl.toDay))
+          const pieces = cut(x0, x1).pieces
           for (const part of sl.parts) {
             const h = (ch * part.people) / cap
             const pk = s.result.projects.find(p => p.projectId === part.projectId)?.projectKey ?? ''
-            rects.push({ x: x0, w: x1 - x0, y: ch - (ch * part.y0) / cap - h, h, color: projectColor(pk), taskId: part.taskId })
+            for (const pc of pieces) {
+              rects.push({ x: pc.left, w: pc.width, y: ch - (ch * part.y0) / cap - h, h, color: projectColor(pk), taskId: part.taskId })
+            }
           }
         })
       }
@@ -780,13 +844,14 @@ const footer = computed(() => allTeams.value.map(team => {
     const runs: string[] = []
     let run = '', end: number | null = null
     for (const seg of linkNext(load.load.map(s => ({ ...s, next: undefined as string | undefined })))) {
-      const x0 = x(seg.from)
-      if (end === null || Math.abs(end - x0) > 0.5) {
-        if (run) runs.push(`${run} V ${FOOT_CH}`)
-        run = `M ${x0} ${FOOT_CH}`
+      for (const pc of cut(x(seg.from), segEnd(seg)).pieces) {
+        if (end === null || Math.abs(end - pc.left) > 0.5) {
+          if (run) runs.push(`${run} V ${FOOT_CH}`)
+          run = `M ${pc.left} ${FOOT_CH}`
+        }
+        end = pc.left + pc.width
+        run += ` V ${yOf(seg.people)} H ${end}`
       }
-      end = segEnd(seg)
-      run += ` V ${yOf(seg.people)} H ${end}`
     }
     if (run) runs.push(`${run} V ${FOOT_CH}`)
     return { area: runs.map(r => `${r} Z`).join(' '), line: runs.join(' '), cap: yOf(load.capacity) }
@@ -806,8 +871,8 @@ const footerH = computed(() => (view.value === 'project' && footer.value.length 
 function footerReadout(f: (typeof footer.value)[number]) {
   const d = hoverDate.value
   if (!d) return f.busy
-  const dow = new Date(utc(d)).getUTCDay()
-  if (dow === 0 || dow === 6) return 'weekend'
+  const off = dayOff(d)
+  if (off) return off === 'Weekend' ? 'weekend' : off
   return f.loads.map(l => (l ? `${formatNumber(l.load.find(s => s.from <= d && d <= s.to)?.people ?? 0)} of ${formatNumber(l.capacity)}` : '—'))
     .join(' → ') + ' busy'
 }
@@ -837,7 +902,12 @@ function onHover(e: MouseEvent) {
   })
 }
 const hoverDate = computed(() => (hoverDay.value === null ? null : isoOf(origin.value + hoverDay.value * DAY_MS)))
-const hoverLabel = computed(() => (hoverDate.value ? `${pillFmt.format(new Date(utc(hoverDate.value)))} · W${isoWeek(hoverDate.value)}` : ''))
+const hoverLabel = computed(() => {
+  const d = hoverDate.value
+  if (!d) return ''
+  const h = holidayOn.value.get(d)
+  return `${pillFmt.format(new Date(utc(d)))} · W${isoWeek(d)}${h === undefined ? '' : ` · ${h.trim() || 'Holiday'}`}`
+})
 
 function onLeave() {
   tip.value = null
@@ -1250,6 +1320,7 @@ defineExpose({ showLoad })
         <div class="tl-body" :style="{ height: `${tops.total}px` }" @click="onBodyClick">
           <svg class="tl-bg" :width="width" :height="tops.total" :style="{ left: `${lw}px` }">
             <rect v-for="(w, i) in weekends" :key="`w${i}`" :x="w" y="0" :width="2 * px" :height="tops.total" class="weekend" />
+            <rect v-for="(h, i) in holidays" :key="`h${i}`" :x="h.left" y="0" :width="h.width" :height="tops.total" class="holiday" />
             <line v-for="(m, i) in axis.top" :key="`ml${i}`" :x1="m.left" :x2="m.left" y1="0" :y2="tops.total" class="month-line" />
             <line :x1="startX" :x2="startX" y1="0" :y2="tops.total" class="start-line" />
             <line v-if="todayX !== null" :x1="todayX" :x2="todayX" y1="0" :y2="tops.total" class="today-line" />
@@ -1330,10 +1401,18 @@ defineExpose({ showLoad })
                          :class="{ a: cmp && si === 0, b: cmp && si === 1, none: !s }"
                          :style="{ top: `${subTop(ti, si)}px`, height: `${LH}px` }">
                       <template v-if="s">
-                        <i v-for="(g, gi) in s.gaps" :key="`g${gi}`" class="wait" :data-gap="gi"
-                           :style="{ left: `${g.left}px`, width: `${g.width}px`, '--c': row.color }" />
-                        <i v-for="(sg, gi) in s.segs" :key="gi" class="seg hit" @click="pick(row.id)"
-                           :style="{ left: `${x(sg.from)}px`, width: `${segEnd(sg) - x(sg.from)}px`, background: row.color, lineHeight: `${LH}px` }">{{ segLabel(sg) }}</i>
+                        <template v-for="(g, gi) in s.gaps" :key="`g${gi}`">
+                          <i v-for="(p, pi) in g.pieces" :key="pi" class="wait" :data-gap="gi"
+                             :style="{ left: `${p.left}px`, width: `${p.width}px`, '--c': row.color }" />
+                        </template>
+                        <template v-for="(sg, gi) in s.segs" :key="gi">
+                          <template v-for="pt in [segParts(sg)]" :key="0">
+                            <i v-for="(b, bi) in pt.breaks" :key="`b${bi}`" class="seg-break"
+                               :style="{ left: `${b.left}px`, width: `${b.width}px`, '--c': row.color }" />
+                            <i v-for="(p, pi) in pt.pieces" :key="pi" class="seg hit" @click="pick(row.id)"
+                               :style="{ left: `${p.left}px`, width: `${p.width}px`, background: row.color, lineHeight: `${LH}px` }">{{ p.label }}</i>
+                          </template>
+                        </template>
                       </template>
                     </div>
                   </template>
@@ -1398,8 +1477,14 @@ defineExpose({ showLoad })
                 <div v-for="(s, si) in row.subs" :key="si" class="lane" :class="{ a: cmp && si === 0, b: cmp && si === 1, none: !s }"
                      :style="cmp ? { top: `${PAD + si * (LH + PAIR_GAP)}px`, height: `${LH}px` } : { top: '7px', height: '20px' }">
                   <template v-if="s">
-                    <i v-for="(sg, gi) in s.segs" :key="gi" class="seg hit" @click="pick(rowTaskId(row))"
-                       :style="{ left: `${x(sg.from)}px`, width: `${segEnd(sg) - x(sg.from)}px`, background: row.color, lineHeight: cmp ? `${LH}px` : '20px' }">{{ segLabel(sg) }}</i>
+                    <template v-for="(sg, gi) in s.segs" :key="gi">
+                      <template v-for="pt in [segParts(sg)]" :key="0">
+                        <i v-for="(b, bi) in pt.breaks" :key="`b${bi}`" class="seg-break"
+                           :style="{ left: `${b.left}px`, width: `${b.width}px`, '--c': row.color }" />
+                        <i v-for="(p, pi) in pt.pieces" :key="pi" class="seg hit" @click="pick(rowTaskId(row))"
+                           :style="{ left: `${p.left}px`, width: `${p.width}px`, background: row.color, lineHeight: cmp ? `${LH}px` : '20px' }">{{ p.label }}</i>
+                      </template>
+                    </template>
                   </template>
                 </div>
               </div>
@@ -1468,7 +1553,7 @@ defineExpose({ showLoad })
       <table v-if="tip.lines?.length" :class="{ 'tip-after': tip.table }">
         <tr v-for="(l, i) in tip.lines" :key="i" :class="{ strong: l.strong, bad: l.bad, warn: l.warn }">
           <th><i v-if="l.icon" class="pi tip-icon" :class="l.icon" />{{ l.label }}</th>
-          <td>{{ l.text }}</td>
+          <td>{{ l.text }}<span v-for="(n, ni) in l.notes" :key="ni" class="tip-note">{{ n }}</span></td>
         </tr>
       </table>
       <div v-if="tip.change !== undefined && tip.change !== null" class="tip-change"><ChangeTag :days="tip.change" long /></div>
@@ -1618,6 +1703,7 @@ defineExpose({ showLoad })
 .tl-bg, .tl-fg { position: absolute; top: 0; pointer-events: none; }
 .tl-fg { z-index: 3; overflow: visible; }
 .weekend { fill: color-mix(in srgb, var(--p-text-color) 3%, transparent); }
+.holiday { fill: color-mix(in srgb, var(--p-text-color) 7%, transparent); }
 .month-line { stroke: color-mix(in srgb, var(--p-content-border-color) 80%, transparent); }
 .start-line { stroke: var(--p-primary-color); stroke-dasharray: 4 3; }
 .today-line { stroke: var(--today); stroke-width: 2; }
@@ -1724,6 +1810,9 @@ defineExpose({ showLoad })
   cursor: pointer;
 }
 .lane.a .seg { opacity: 0.45; }
+/* A holiday inside a bar: the work pauses, so only a thin line carries the bar across. */
+.seg-break { position: absolute; top: 50%; height: 0; border-top: 1.5px dotted var(--c); opacity: 0.7; }
+.lane.a .seg-break { opacity: 0.35; }
 .wait {
   position: absolute;
   top: 2px;
@@ -1823,5 +1912,6 @@ defineExpose({ showLoad })
 .tl-tip tr.warn td { color: var(--warn); }
 .tip-change { margin-top: 6px; }
 .tip-after { margin-top: 4px; }
+.tl-tip .tip-note { display: block; color: var(--p-text-muted-color); font-weight: 400; }
 .tip-icon { margin-right: 5px; font-size: 0.65rem; color: var(--p-primary-color); }
 </style>

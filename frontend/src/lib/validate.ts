@@ -32,6 +32,13 @@ export function validate(doc: ScenarioDoc): Issue[] {
   if (!doc.name.trim()) add('scenario', doc.id, 'name', 'Plan', 'Give the plan a name.')
   if (!doc.startDate) add('scenario', doc.id, 'startDate', 'Plan', 'Pick the date the plan starts.')
   if (!isPercent(doc.parallelPct)) add('scenario', doc.id, 'parallelPct', 'Plan', 'The default parallel share must be a whole number from 0 to 100%.')
+  doc.holidays.forEach((h, i) => {
+    const where = h.name.trim() ? `Holiday "${h.name}"` : 'A holiday'
+    const yearOn = h.from && `${Number(h.from.slice(0, 4)) + 1}${h.from.slice(4)}`
+    if (!h.from || !h.to) add('scenario', doc.id, `holiday:${i}`, where, 'Pick its first and last day.')
+    else if (h.to < h.from) add('scenario', doc.id, `holiday:${i}`, where, 'It ends before it starts.')
+    else if (h.to > yearOn) add('scenario', doc.id, `holiday:${i}`, where, 'It can be at most a year long.')
+  })
 
   const groups = new Map(doc.groups.map(g => [g.id, g]))
   for (const g of doc.groups) {

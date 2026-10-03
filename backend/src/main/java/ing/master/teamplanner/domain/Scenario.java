@@ -9,6 +9,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.ColumnTransformer;
 
 @Entity
 @Table(name = "scenario")
@@ -26,6 +27,9 @@ public class Scenario extends PanacheEntityBase {
     /** Set on an alternative (a "scenario" in the UI): the scenario it is an alternative of. Hidden from the scenario list. */
     @Column(name = "what_if_of")
     public UUID whatIfOf;
+    /** The plan's holidays, a JSON array of {@code HolidayDto}. */
+    @ColumnTransformer(write = "?::jsonb")
+    public String holidays = "[]";
     public int version;
     @Column(name = "created_at")
     public Instant createdAt;

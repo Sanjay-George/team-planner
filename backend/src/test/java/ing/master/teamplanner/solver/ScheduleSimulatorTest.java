@@ -10,7 +10,9 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import ing.master.teamplanner.api.Dtos.HolidayDto;
 import ing.master.teamplanner.service.ProblemBuilder;
+import ing.master.teamplanner.service.ResultBuilder;
 import ing.master.teamplanner.solver.ScheduleSimulator.Segment;
 
 class ScheduleSimulatorTest {
@@ -206,5 +208,39 @@ class ScheduleSimulatorTest {
         assertEquals(2, cal.indexOnOrBefore(LocalDate.of(2026, 10, 11))); // Sunday -> Friday
         assertEquals(-1, cal.indexOnOrBefore(LocalDate.of(2026, 10, 6)));
         assertEquals(0, new WorkCalendar(LocalDate.of(2026, 10, 10)).indexOnOrBefore(LocalDate.of(2026, 10, 12)));
+    }
+
+    @Test
+    void calendarSkipsHolidays() {
+        // Christmas week 2026: Mon 21 Dec to Fri 25 Dec off, and Thu 1 Jan.
+        var holidays = ProblemBuilder.holidayDates(List.of(
+                new HolidayDto(LocalDate.of(2026, 12, 21), LocalDate.of(2026, 12, 25), "Christmas"),
+                new HolidayDto(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 1), "New Year")));
+        var cal = new WorkCalendar(LocalDate.of(2026, 12, 17), holidays); // Thursday
+        assertEquals(LocalDate.of(2026, 12, 18), cal.dateOf(1));
+        assertEquals(LocalDate.of(2026, 12, 28), cal.dateOf(2)); // the Monday after Christmas week
+        assertEquals(LocalDate.of(2027, 1, 4), cal.dateOf(6)); // past New Year
+        assertEquals(1, cal.indexOnOrBefore(LocalDate.of(2026, 12, 23))); // deadline in the holiday -> Friday before
+        assertEquals(2, cal.indexOnOrAfter(LocalDate.of(2026, 12, 23))); // not before in the holiday -> Monday after
+        for (int i = 0; i < 300; i++) {
+            assertEquals(i, cal.indexOnOrBefore(cal.dateOf(i)));
+        }
+        // A plan starting in a holiday starts on the first working day after it.
+        assertEquals(LocalDate.of(2026, 12, 28), new WorkCalendar(LocalDate.of(2026, 12, 22), holidays).dateOf(0));
+    }
+
+    @Test
+    void holidaysPushTasksBack() {
+        var s = new TestScenarios();
+        var team = s.group("Team", "1");
+        var p = s.project("P", 1);
+        s.task(p, "T", List.of(), d(team, "10", "1"));
+        s.holidays.add(new HolidayDto(TestScenarios.MONDAY.plusWeeks(1), TestScenarios.MONDAY.plusWeeks(1).plusDays(4),
+                "Week off"));
+        var built = ProblemBuilder.build(s.doc(), null);
+        var result = ResultBuilder.build(built, built.initialOrder());
+        // 10 working days with a week off in between: three weeks.
+        assertEquals(TestScenarios.MONDAY.plusWeeks(2).plusDays(4), result.endDate());
+        assertEquals(1, result.holidays().size());
     }
 }

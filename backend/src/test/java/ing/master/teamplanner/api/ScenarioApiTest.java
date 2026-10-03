@@ -54,6 +54,24 @@ class ScenarioApiTest {
     }
 
     @Test
+    void holidaysAreSavedAndFollowedByTheAlternative() {
+        Map<String, Object> doc = sample().getMap("");
+        String id = (String) doc.get("id");
+        given().post("/api/scenarios/" + id + "/alternative").then().statusCode(200);
+        doc.put("holidays", List.of(Map.of("from", "2026-12-28", "to", "2026-12-24", "name", "Christmas")));
+        given().contentType(ContentType.JSON).body(doc).put("/api/scenarios/" + id)
+                .then().statusCode(400)
+                .body("errors", hasItem(containsString("Holiday \"Christmas\" ends before it starts")));
+
+        doc.put("holidays", List.of(Map.of("from", "2026-12-21", "to", "2027-01-01", "name", "Christmas")));
+        given().contentType(ContentType.JSON).body(doc).put("/api/scenarios/" + id).then().statusCode(200);
+        assertEquals("2027-01-01", given().get("/api/scenarios/" + id).then().statusCode(200).extract()
+                .path("holidays[0].to"));
+        assertEquals("Christmas", given().get("/api/scenarios/" + id + "/alternative").then().statusCode(200).extract()
+                .path("holidays[0].name"));
+    }
+
+    @Test
     void staleVersionIsAConflict() {
         Map<String, Object> doc = sample().getMap("");
         String id = (String) doc.get("id");

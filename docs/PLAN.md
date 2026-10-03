@@ -28,7 +28,7 @@ flowchart LR
 
 **Resume in a new session**
 - **Start** — `docker compose --profile dev up`, then open http://localhost:55173 (API on :58080).
-- **Tests** — `docker compose run --rm --no-deps -T backend-dev mvn -B -DbuildDir=target-test test` (28 tests).
+- **Tests** — `docker compose run --rm --no-deps -T backend-dev mvn -B -DbuildDir=target-test test` (32 tests).
 - **Frontend checks** — `docker compose exec frontend-dev sh -c 'npx vue-tsc --noEmit && npx vite build --outDir /tmp/dist-check'`.
 - **Read** this file, then `README.md`. Code entry points:
   - `backend/.../solver/ScheduleSimulator.java` (staffing rule), `PlanScoreCalculator.java` (score)
@@ -159,7 +159,7 @@ erDiagram
     scenario |o--o{ scenario : "copied from"
     scenario |o--o| scenario : "alternative of"
 
-    scenario { uuid id PK; date start_date; smallint parallel_pct; uuid parent_id FK; uuid what_if_of FK; int version }
+    scenario { uuid id PK; date start_date; smallint parallel_pct; jsonb holidays; uuid parent_id FK; uuid what_if_of FK; int version }
     resource_group { uuid id PK; uuid key; numeric capacity_fte }
     project { uuid id PK; uuid key; smallint priority; date deadline; date earliest_start }
     task { uuid id PK; uuid key; date deadline; smallint parallel_pct; int sort_index }
@@ -168,6 +168,7 @@ erDiagram
     solve_run { uuid id PK; text status; jsonb input_snapshot; jsonb task_order; jsonb result; timestamptz started_at }
 ```
 
+- **Holidays are a JSON list on `scenario`** (`V7__holidays.sql`) — `[{from, to, name}]`, no FKs, always read whole. Copied into each run's snapshot and returned in its result, so the timeline shades the days that plan used.
 - **Column names are historical** — `capacity_fte` is the team size and `people_fte` the max people, both whole people since `V5__whole_people.sql`. Renaming isn't worth a migration.
 - **Effort is remaining effort** — `start_date` is "today"; re-plan by updating remaining person-days. No progress tracking.
 - **`key`** — copied on copy and alternative, so plans and inputs are matched across scenarios.
@@ -275,7 +276,7 @@ From the 2026-10-02 review. #2, #6, #8–#11 are resolved and no longer listed.
 - **Prod image + quick start** — finish the multi-stage `Dockerfile` (`node:24-alpine` build → Maven package with the bundle in `META-INF/resources` → `eclipse-temurin:21-jre-alpine`), `app` service, healthcheck. A cold build takes 10+ minutes on this network, so publishing to GHCR (quick start becomes a pull) is the likely route to two minutes.
 - **Shared company server behind SSO** — login proxy in front of the app; no in-app users.
 - **Team size changes over time** — dated changes per team (hire from X, leave from Y to Z).
-- **Holidays, part-time calendars, PDF export** — see Scope.
+- **Part-time calendars, team leave, PDF export** — see Scope.
 
 ---
 
@@ -292,7 +293,8 @@ From the 2026-10-02 review. #2, #6, #8–#11 are resolved and no longer listed.
 | Kubernetes, CI/CD | Out | One compose file is the deployment unit |
 | Paste with a column-mapping preview | Deferred | Basic paste onto "Add a task" covers the common case; add if the gate shows a need |
 | More than one scenario per plan, comparing two arbitrary plans | Deferred | YAGNI until asked; "Reset" covers the common case |
-| Holidays, part-time calendars | M3 | Mon–Fri is enough to validate the model |
+| Holidays | Done (2026-10-03) | Per plan, entered by hand as date ranges (e.g. Christmas week); `WorkCalendar` skips them like weekends, so the simulator and score are unchanged. B uses A's. No country presets: only long breaks matter to the plan (user) |
+| Team leave, part-time calendars | M3 | Needs team size per day in the simulator; goes with dated team sizes |
 | Team size changes over time | M3 | Constant team sizes until then |
 | Auth, roles | M3 | SSO via a login proxy |
 | PDF / image export | M3 | Screenshots suffice for now |

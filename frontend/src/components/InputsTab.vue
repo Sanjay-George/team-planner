@@ -15,6 +15,7 @@ import { taskDays, DEFAULT_PARALLEL_PCT, PARALLEL_HELP } from '../lib/people'
 import { daysCol, dependentsOf, issueKey, PARALLEL_COL, peopleCol, type Issue, type Table } from '../lib/validate'
 import { useAlternative, useScenario } from '../store'
 import DataGrid from './grid/DataGrid.vue'
+import HolidaysField from './HolidaysField.vue'
 import type { GridApi, GridColumn, GridRow, MoveTarget } from './grid/types'
 
 /**
@@ -567,6 +568,11 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
                      :disabled="locked" input-class="parallel-input" aria-label="Default parallel share" />
         <i v-tooltip.bottom="PARALLEL_HELP" class="pi pi-info-circle ui-info" />
       </label>
+      <span class="field">
+        Holidays
+        <i v-if="locked" v-tooltip.bottom="'Same as A'" class="pi pi-lock lock" />
+        <HolidaysField :holidays="doc.holidays" :readonly="locked" />
+      </span>
     </div>
 
     <div class="inputs-top">

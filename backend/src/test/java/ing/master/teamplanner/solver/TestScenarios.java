@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import ing.master.teamplanner.api.Dtos.DemandDto;
 import ing.master.teamplanner.api.Dtos.GroupDto;
+import ing.master.teamplanner.api.Dtos.HolidayDto;
 import ing.master.teamplanner.api.Dtos.ProjectDto;
 import ing.master.teamplanner.api.Dtos.ScenarioDoc;
 import ing.master.teamplanner.api.Dtos.TaskDto;
@@ -60,9 +61,11 @@ final class TestScenarios {
     /** Parallel share for tasks without their own, in percent. */
     int parallelPct = 100;
 
+    final List<HolidayDto> holidays = new ArrayList<>();
+
     ScenarioDoc doc() {
         return new ScenarioDoc(UUID.randomUUID(), "test", MONDAY, parallelPct, null, 0, null, groups, projects,
-                tasks);
+                tasks, holidays);
     }
 
     int index(UUID taskId) {

@@ -15,10 +15,17 @@ public final class Dtos {
     private Dtos() {
     }
 
-    /** {@code parallelPct}: the default parallel share of tasks, in percent (null = 80). */
+    /**
+     * {@code parallelPct}: the default parallel share of tasks, in percent (null = 80); {@code holidays}: days nobody
+     * works, besides weekends.
+     */
     public record ScenarioDoc(UUID id, String name, LocalDate startDate, Integer parallelPct, UUID parentId,
                               int version, Instant updatedAt, List<GroupDto> groups, List<ProjectDto> projects,
-                              List<TaskDto> tasks) {
+                              List<TaskDto> tasks, List<HolidayDto> holidays) {
+    }
+
+    /** Nobody works from {@code from} to {@code to}, both included. */
+    public record HolidayDto(LocalDate from, LocalDate to, String name) {
     }
 
     public record GroupDto(UUID id, UUID key, String name, BigDecimal capacity) {
@@ -79,9 +86,10 @@ public final class Dtos {
     public record RunDetail(RunSummary run, PlanResult result, String error) {
     }
 
+    /** {@code holidays}: the ones the plan was made with; null in runs saved before holidays existed. */
     public record PlanResult(String score, boolean feasible, LocalDate startDate, LocalDate endDate,
                              int unfinishedTasks, List<TaskResult> tasks, List<ProjectResult> projects,
-                             List<GroupLoad> groups) {
+                             List<GroupLoad> groups, List<HolidayDto> holidays) {
     }
 
     public record TaskResult(UUID taskId, UUID taskKey, UUID projectId, String name, boolean finished,

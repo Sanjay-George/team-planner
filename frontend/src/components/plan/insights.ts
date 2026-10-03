@@ -1,4 +1,4 @@
-import type { PlanResult, ScenarioDoc } from '../../api'
+import type { Holiday, PlanResult, ScenarioDoc } from '../../api'
 
 export const DAY_MS = 86_400_000
 
@@ -12,27 +12,53 @@ const isWeekend = (t: number) => {
   return w === 0 || w === 6
 }
 
-/** Mirrors the backend's WorkCalendar: working-day indices (Mon–Fri), day 0 is the first working day on or after the start. */
-export function workCalendar(startDate: string) {
+/** Each date in the holidays, with its holiday's name. */
+export function holidayDates(holidays: Holiday[] | null | undefined): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const h of holidays ?? []) {
+    for (let t = utc(h.from); t <= utc(h.to); t += DAY_MS) out.set(isoOf(t), h.name)
+  }
+  return out
+}
+
+/**
+ * Mirrors the backend's WorkCalendar: working-day indices (Mon–Fri, without holidays), day 0 is the first working day
+ * on or after the start.
+ */
+export function workCalendar(startDate: string, holidays?: Holiday[] | null) {
+  const off = holidayDates(holidays)
+  const working = (t: number) => !isWeekend(t) && !off.has(isoOf(t))
   let first = utc(startDate)
   while (isWeekend(first)) first += DAY_MS
   const offset = (new Date(first).getUTCDay() + 6) % 7
   const monday = first - offset * DAY_MS
-  const indexOnOrBefore = (date: string) => {
-    let t = utc(date)
-    while (isWeekend(t)) t -= DAY_MS
+  /** Mon–Fri index of a weekday, counted from day 0 as if there were no holidays. */
+  const weekdayIndex = (t: number) => {
     const days = Math.round((t - monday) / DAY_MS)
     return Math.floor(days / 7) * 5 + (((days % 7) + 7) % 7) - offset
   }
+  const offDays = [...off.keys()].map(utc).filter(t => !isWeekend(t)).map(weekdayIndex).filter(i => i >= 0)
+    .sort((a, b) => a - b)
+  const indexOnOrBefore = (date: string) => {
+    let t = utc(date)
+    while (!working(t)) t -= DAY_MS
+    const weekday = weekdayIndex(t)
+    return weekday - offDays.filter(h => h < weekday).length
+  }
   return {
     dateOf(index: number) {
-      const total = offset + index
+      let weekday = index
+      for (const h of offDays) {
+        if (h > weekday) break
+        weekday++
+      }
+      const total = offset + weekday
       return isoOf(monday + (Math.floor(total / 5) * 7 + (((total % 5) + 5) % 5)) * DAY_MS)
     },
     indexOnOrBefore,
     indexOnOrAfter(date: string) {
       let t = utc(date)
-      while (isWeekend(t)) t += DAY_MS
+      while (!working(t)) t += DAY_MS
       return Math.max(0, indexOnOrBefore(isoOf(t)))
     },
   }
@@ -61,7 +87,7 @@ export interface Readiness {
 }
 
 export function readiness(result: PlanResult, doc: ScenarioDoc): Map<string, Readiness> {
-  const cal = workCalendar(result.startDate)
+  const cal = workCalendar(result.startDate, result.holidays)
   const byId = new Map(result.tasks.map(t => [t.taskId, t]))
   const out = new Map<string, Readiness>()
   for (const t of result.tasks) {
