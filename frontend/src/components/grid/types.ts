@@ -32,6 +32,8 @@ export interface GridRow {
 export interface GridApi {
   focus(): void
   focusCell(rowId: string, col: string): void
+  /** Folds (or unfolds) every section. */
+  setAllCollapsed(on: boolean): void
 }
 
 /** Where moved rows go: before `beforeId`, or at the end of `section` when null. */

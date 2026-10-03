@@ -95,4 +95,11 @@ public class ScenarioResource {
     public ScenarioDoc createAlternative(@PathParam("id") UUID id) {
         return scenarios.createAlternative(id);
     }
+
+    /** A new plan made from the scenario's alternative, with its latest plan when that is up to date. */
+    @POST
+    @Path("/{id}/alternative/copy")
+    public ScenarioDoc copyAlternative(@PathParam("id") UUID id, CloneScenario req) {
+        return scenarios.copyAlternative(id, req == null ? null : req.name());
+    }
 }

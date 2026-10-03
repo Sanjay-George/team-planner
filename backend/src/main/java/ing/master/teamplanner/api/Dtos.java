@@ -37,8 +37,25 @@ public final class Dtos {
     public record DemandDto(UUID groupId, BigDecimal effort, BigDecimal people) {
     }
 
+    /**
+     * A plan in the list. {@code latest}: its latest finished plan, or null when it has none;
+     * {@code alternativeEndDate}: when everything is done in its alternative's latest finished plan, or null.
+     */
     public record ScenarioSummary(UUID id, String name, LocalDate startDate, UUID parentId, Instant updatedAt,
-                                  int projectCount, int taskCount) {
+                                  int projectCount, int taskCount, int teamCount, LatestRun latest,
+                                  LocalDate alternativeEndDate) {
+    }
+
+    /**
+     * The headline of a plan's latest finished run. {@code status} is the newest run's, which may still be solving or
+     * have failed; {@code stale}: the inputs changed after the finished run started.
+     */
+    public record LatestRun(String status, boolean stale, LocalDate endDate, int deadlinesMet, int deadlinesTotal,
+                            List<LatestProject> projects) {
+    }
+
+    public record LatestProject(UUID key, String name, String color, int priority, LocalDate start, LocalDate finish,
+                                LocalDate deadline, Integer lateDays) {
     }
 
     public record CreateScenario(String name, LocalDate startDate) {

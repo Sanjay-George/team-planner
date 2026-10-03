@@ -1,11 +1,12 @@
-import type { Group, ScenarioDoc, Task } from '../api'
+import type { Group, Project, ScenarioDoc, Task } from '../api'
 
 /**
- * A plan seen from its scenario (an alternative with its own teams and their work). Rows are matched by key: the
- * scenario is a copy with new ids and the same keys; teams added in either one have keys of their own.
+ * A plan seen from its alternative B. Rows are matched by key: B is a copy with new ids and the same keys; teams
+ * added in either one have keys of their own.
  */
 export interface Baseline {
   groups: Map<string, Group>
+  projects: Map<string, Project>
   tasks: Map<string, Task>
   /** Team key of a team id in the plan. */
   groupKey: Map<string, string>
@@ -14,6 +15,7 @@ export interface Baseline {
 export function baseline(doc: ScenarioDoc): Baseline {
   return {
     groups: new Map(doc.groups.map(g => [g.key, g])),
+    projects: new Map(doc.projects.map(p => [p.key, p])),
     tasks: new Map(doc.tasks.map(t => [t.key, t])),
     groupKey: new Map(doc.groups.map(g => [g.id, g.key])),
   }
@@ -25,21 +27,30 @@ export function demandIn(base: Baseline, taskKey: string, groupKey: string) {
   return g && base.tasks.get(taskKey)?.demands.find(d => d.groupId === g.id)
 }
 
-/** How many teams and task-team cells differ between the plan and its scenario. */
-export function changeCount(plan: ScenarioDoc, scenario: ScenarioDoc): number {
+/** The project fields B may change. */
+export const PROJECT_FIELDS = ['priority', 'deadline', 'earliestStart'] as const
+
+/** How many values differ between A and B: teams, task-team cells, project priority and dates, task deadlines. */
+export function changeCount(plan: ScenarioDoc, alt: ScenarioDoc): number {
   const base = baseline(plan)
-  const keys = new Set(scenario.groups.map(g => g.key))
+  const keys = new Set(alt.groups.map(g => g.key))
   let n = plan.groups.filter(g => !keys.has(g.key)).length
-  for (const g of scenario.groups) {
+  for (const g of alt.groups) {
     const o = base.groups.get(g.key)
     if (!o || o.name !== g.name || o.capacity !== g.capacity) n++
   }
-  for (const t of scenario.tasks) {
-    for (const g of scenario.groups) {
+  for (const p of alt.projects) {
+    const o = base.projects.get(p.key)
+    if (o) n += PROJECT_FIELDS.filter(f => (o[f] ?? null) !== (p[f] ?? null)).length
+  }
+  for (const t of alt.tasks) {
+    const o = base.tasks.get(t.key)
+    if (o && (o.deadline ?? null) !== (t.deadline ?? null)) n++
+    for (const g of alt.groups) {
       if (!base.groups.has(g.key)) continue // counted with the team
       const d = t.demands.find(x => x.groupId === g.id)
-      const o = demandIn(base, t.key, g.key)
-      if (!d !== !o || (d && o && (d.effort !== o.effort || d.people !== o.people))) n++
+      const od = demandIn(base, t.key, g.key)
+      if (!d !== !od || (d && od && (d.effort !== od.effort || d.people !== od.people))) n++
     }
   }
   return n

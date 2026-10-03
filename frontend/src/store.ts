@@ -26,6 +26,13 @@ export const useScenarioList = defineStore('scenarioList', () => {
     return doc.id
   }
 
+  /** A new plan from a plan's B, for the next round of planning. */
+  async function copyAlternative(id: string) {
+    const doc = await api.copyAlternative(id)
+    await refresh()
+    return doc.id
+  }
+
   async function remove(id: string) {
     await api.deleteScenario(id)
     await refresh()
@@ -40,9 +47,11 @@ export const useScenarioList = defineStore('scenarioList', () => {
     s.updatedAt = doc.updatedAt
     s.projectCount = doc.projects.length
     s.taskCount = doc.tasks.length
+    s.teamCount = doc.groups.length
+    if (s.latest) s.latest.stale = true
   }
 
-  return { items, loaded, refresh, create, copy, remove, updated }
+  return { items, loaded, refresh, create, copy, copyAlternative, remove, updated }
 })
 
 export type SaveState = 'saved' | 'pending' | 'saving' | 'invalid' | 'error' | 'conflict'

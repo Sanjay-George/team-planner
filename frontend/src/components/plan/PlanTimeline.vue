@@ -1,48 +1,38 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import Button from 'primevue/button'
-import IconField from 'primevue/iconfield'
-import InputIcon from 'primevue/inputicon'
-import InputText from 'primevue/inputtext'
+import Checkbox from 'primevue/checkbox'
 import SelectButton from 'primevue/selectbutton'
-import type { AllocSegment, Group, GroupLoad, PlanResult, ProjectResult, ScenarioDoc, TaskResult } from '../../api'
+import type { AllocSegment, Group, GroupLoad, PlanResult, ProjectResult, ScenarioDoc, Task, TaskResult } from '../../api'
 import { DEFAULT_PARALLEL_PCT } from '../../lib/people'
 import { formatDate, formatNumber, todayIso } from '../../lib/format'
-import {
-  busyWith, DAY_MS, isoOf, isoWeek, readiness, teamSlices, utc, utilisation, workCalendar,
-  type Readiness, type TimelineLink, type TimelineMark,
-} from './insights'
-import TimelineOverview, { type OverviewBar } from './TimelineOverview.vue'
+import { flash } from '../../lib/reveal'
+import ChangeTag from './ChangeTag.vue'
+import { busyWith, DAY_MS, isoOf, isoWeek, readiness, teamSlices, utc, utilisation, workCalendar, type Readiness } from './insights'
+import { dayChange } from './summary'
 
 /**
- * Plan timeline. "By project": a row per task, with a lane per team showing how many people work on it at a time,
- * and the time it waits for a busy team. "By team": each team's load split by task. A team-load strip stays at the
- * bottom of the project view, and the overview strip at the top shows where in the plan you are.
+ * Plan timeline. "By project": a row per task with a lane for each team that works on it, showing how many people
+ * are on it and when it waits for a busy team. "By team": each team's load split by task. Team load stays in view at
+ * the bottom. With {@code compare}, every lane splits into A above B ("paired"), or B's bars sit on A's outlines
+ * ("overlay"); rows are matched by key.
  */
 const props = defineProps<{
   result: PlanResult
   doc: ScenarioDoc
-  /** Dates to cover at least, so two timelines line up (compare view). */
-  range?: { from: string; to: string }
-  /** Zoom and sideways scroll shared with another timeline. */
-  link?: TimelineLink
-  /** Badges on tasks and projects by id, such as "+3 d" in the compare view. */
-  marks?: Map<string, TimelineMark>
+  compare?: { result: PlanResult; doc: ScenarioDoc } | null
   maxHeight?: string
-  /** Leaves out the legend, for two timelines on one page. */
-  compact?: boolean
-  /** Leaves out the toolbar and overview too: the second of two linked timelines, steered by the first. */
-  bare?: boolean
 }>()
-/** The selected task or project id. A parent can bind it to keep two timelines in step. */
-const selected = defineModel<string | null>('selected', { default: null })
 
-const LANE_H = 24
 const MAX_PX = 60
+const PAD = 8
+const TEAM_GAP = 7
+const PAIR_GAP = 2
+const PROJECT_H = 32
+const MIN_ROW = 32
 const TEAM_PAD = 16
-const TEAM_CH = 88
-const FOOT_ROW = 32
-const FOOT_CH = 22
+const FOOT_ROW = 44
+const FOOT_CH = 32
 
 function stored<T>(key: string, fallback: T, valid: (v: unknown) => boolean): Ref<T> {
   let value = fallback
@@ -56,13 +46,12 @@ function stored<T>(key: string, fallback: T, valid: (v: unknown) => boolean): Re
 }
 
 type View = 'project' | 'team'
-const storedView = stored<View>('view', 'project', v => v === 'project' || v === 'team')
-const view = computed<View>({
-  get: () => (props.link?.view as View | undefined) ?? storedView.value,
-  set: v => { storedView.value = v; if (props.link) props.link.view = v },
-})
-const labelW = stored('label-width', 320, v => typeof v === 'number' && v >= 200 && v <= 640)
+type Layout = 'paired' | 'overlay'
+const view = stored<View>('view', 'project', v => v === 'project' || v === 'team')
+const layout = stored<Layout>('layout', 'paired', v => v === 'paired' || v === 'overlay')
+const labelW = stored('label-width', 300, v => typeof v === 'number' && v >= 200 && v <= 640)
 const footerOpen = stored('footer-open', true, v => typeof v === 'boolean')
+const onlyMoved = ref(false)
 /** Scroller width; the label column gives way on narrow screens. */
 const boxW = ref(1000)
 const lw = computed(() => Math.min(labelW.value, Math.max(180, Math.round(boxW.value * 0.42))))
@@ -70,16 +59,66 @@ const viewOptions = [
   { label: 'By project', value: 'project', icon: 'pi pi-folder' },
   { label: 'By team', value: 'team', icon: 'pi pi-users' },
 ]
+const layoutOptions = [{ label: 'Paired', value: 'paired' }, { label: 'Overlay', value: 'overlay' }]
+
+// ---- Sides: A alone, or A and B ----
+
+interface Side {
+  key: 'a' | 'b'
+  result: PlanResult
+  doc: ScenarioDoc
+  cal: ReturnType<typeof workCalendar>
+  taskByKey: Map<string, TaskResult>
+  projectByKey: Map<string, ProjectResult>
+  groupByKey: Map<string, Group>
+  loadByKey: Map<string, GroupLoad>
+  docTaskByKey: Map<string, Task>
+  ready: Map<string, Readiness>
+}
+
+function sideOf(key: 'a' | 'b', result: PlanResult, doc: ScenarioDoc): Side {
+  return {
+    key, result, doc,
+    cal: workCalendar(result.startDate),
+    taskByKey: new Map(result.tasks.map(t => [t.taskKey, t])),
+    projectByKey: new Map(result.projects.map(p => [p.projectKey, p])),
+    groupByKey: new Map(doc.groups.map(g => [g.key, g])),
+    loadByKey: new Map(result.groups.map(g => [g.groupKey, g])),
+    docTaskByKey: new Map(doc.tasks.map(t => [t.key, t])),
+    ready: readiness(result, doc),
+  }
+}
+
+const sides = computed<Side[]>(() => [
+  sideOf('a', props.result, props.doc),
+  ...(props.compare ? [sideOf('b', props.compare.result, props.compare.doc)] : []),
+])
+const A = computed(() => sides.value[0])
+const cmp = computed(() => sides.value.length > 1)
+const paired = computed(() => !cmp.value || layout.value === 'paired')
+/** Bars are this tall: thinner when two share a team's lane. */
+const LH = computed(() => (cmp.value ? 11 : 12))
+const TEAM_CH = computed(() => (cmp.value ? 56 : 88))
+
+/** Every team in either plan, in A's order, then B's new ones. */
+const allTeams = computed(() => {
+  const out: { key: string; name: string }[] = []
+  for (const s of sides.value) {
+    for (const g of s.doc.groups) if (!out.some(x => x.key === g.key)) out.push({ key: g.key, name: g.name || 'Team' })
+  }
+  return out
+})
 
 // ---- Time scale ----
 
-const cal = computed(() => workCalendar(props.result.startDate))
-const origin = computed(() => utc(props.range?.from ?? props.result.startDate) - 3 * DAY_MS)
+const origin = computed(() => utc(props.result.startDate) - 3 * DAY_MS)
 const lastT = computed(() => {
-  let max = Math.max(utc(props.result.startDate), props.range ? utc(props.range.to) : 0)
+  let max = utc(props.result.startDate)
   const see = (d: string | null | undefined) => { if (d) max = Math.max(max, utc(d)) }
-  props.result.tasks.forEach(t => { see(t.end); see(t.deadline) })
-  props.result.projects.forEach(p => { see(p.finish); see(p.deadline) })
+  for (const s of sides.value) {
+    s.result.tasks.forEach(t => { see(t.end); see(t.deadline) })
+    s.result.projects.forEach(p => { see(p.finish); see(p.deadline) })
+  }
   return max + 14 * DAY_MS
 })
 const totalDays = computed(() => Math.ceil((lastT.value - origin.value) / DAY_MS))
@@ -156,7 +195,7 @@ const startX = computed(() => x(props.result.startDate))
 const today = todayIso()
 const todayX = computed(() => (utc(today) >= origin.value && utc(today) < lastT.value ? x(today) + px.value / 2 : null))
 
-// ---- Data ----
+// ---- Bars ----
 
 /** {@code next}: start of the following segment when it continues on the next working day (draw through the weekend). */
 interface Seg { from: string; to: string; fromDay: number; toDay: number; people: number; next?: string }
@@ -187,101 +226,138 @@ function linkNext<T extends { fromDay: number; toDay: number; from: string; next
 /** Right edge of a segment, running up to the next one across a weekend. */
 const segEnd = (s: { to: string; next?: string }) => (s.next ? x(s.next) : xEnd(s.to))
 
-const groups = computed(() => props.doc.groups)
-const docTask = (id: string) => props.doc.tasks.find(t => t.id === id)
-const projectColor = (id: string) => props.doc.projects.find(p => p.id === id)?.color || '#64748b'
-const projectName = (id: string) => props.result.projects.find(p => p.projectId === id)?.name || ''
-const ready = computed(() => readiness(props.result, props.doc))
-const resultById = computed(() => new Map(props.result.tasks.map(t => [t.taskId, t])))
-
-const ownQuery = ref('')
-const query = computed({
-  get: () => (props.link ? props.link.query ?? '' : ownQuery.value),
-  set: v => { if (props.link) props.link.query = v; else ownQuery.value = v },
-})
-const q = computed(() => query.value.trim().toLowerCase())
-const matches = (t: TaskResult) => !q.value || t.name.toLowerCase().includes(q.value) || projectName(t.projectId).toLowerCase().includes(q.value)
-
-/** A stretch where one of a task's teams has nobody on it although the task could run: waiting to start, or paused. */
-interface Gap { fromDay: number; toDay: number }
-/** One per team in every task row, in team order, so a team is always on the same line; empty when it has no part. */
-interface Lane { group: Group; segs: Seg[]; gaps: Gap[] }
-
-/** Gaps of one team's part: from the day the task could start to the team's first people, and between its stretches. */
-function gapsOf(segs: Seg[], readyDay: number | null): Gap[] {
+/** A stretch where a team has nobody on a task although it could run: waiting to start, or paused. */
+interface Gap { fromDay: number; toDay: number; left: number; width: number }
+function gapsOf(side: Side, segs: Seg[], readyDay: number | null): Gap[] {
+  const gap = (fromDay: number, toDay: number) => {
+    const left = x(side.cal.dateOf(fromDay))
+    return { fromDay, toDay, left, width: x(side.cal.dateOf(toDay + 1)) - left }
+  }
   const out: Gap[] = []
-  if (readyDay !== null && segs.length && segs[0].fromDay > readyDay) out.push({ fromDay: readyDay, toDay: segs[0].fromDay - 1 })
+  if (readyDay !== null && segs.length && segs[0].fromDay > readyDay) out.push(gap(readyDay, segs[0].fromDay - 1))
   for (let i = 0; i + 1 < segs.length; i++) {
-    if (segs[i + 1].fromDay > segs[i].toDay + 1) out.push({ fromDay: segs[i].toDay + 1, toDay: segs[i + 1].fromDay - 1 })
+    if (segs[i + 1].fromDay > segs[i].toDay + 1) out.push(gap(segs[i].toDay + 1, segs[i + 1].fromDay - 1))
   }
   return out
 }
-type Row =
-  | { kind: 'project'; id: string; project: ProjectResult; color: string; count: number; height: number }
-  | { kind: 'task'; id: string; task: TaskResult; color: string; lanes: Lane[]; wait?: Readiness; height: number }
-  | { kind: 'team'; id: string; load: GroupLoad; count: number; busy: number | null; height: number }
-  | { kind: 'teamtask'; id: string; task: TaskResult; color: string; group: Group; segs: Seg[]; height: number }
 
-const ownCollapsed = ref(new Set<string>())
-/** Collapsed project or team row ids. Linked timelines share them by key, since their ids differ. */
-const collapsed = computed<Set<string>>({
-  get: () => {
-    const keys = props.link?.collapsed
-    return keys ? new Set(groupIds.value.filter(id => keys.has(groupKey(id)))) : ownCollapsed.value
-  },
-  set: s => {
-    const keys = props.link?.collapsed
-    if (!keys) { ownCollapsed.value = s; return }
-    const mine = new Set(groupIds.value.map(groupKey))
-    props.link!.collapsed = new Set([...[...keys].filter(k => !mine.has(k)), ...[...s].map(groupKey)])
-  },
-})
-function groupKey(id: string) {
-  if (!id.startsWith('team:')) return props.result.projects.find(p => p.projectId === id)?.projectKey ?? id
-  return `team:${props.result.groups.find(g => `team:${g.groupId}` === id)?.groupKey ?? id}`
+/** One side's part of a team lane; null when the team doesn't exist on that side. */
+interface SubLane { groupId: string; segs: Seg[]; gaps: Gap[] }
+interface TeamLane { key: string; name: string; subs: (SubLane | null)[] }
+
+function subLane(side: Side, task: TaskResult | undefined, teamKey: string): SubLane | null {
+  const g = side.groupByKey.get(teamKey)
+  if (!g) return null
+  if (!task) return { groupId: g.id, segs: [], gaps: [] }
+  const segs = merge(task.allocations, g.id)
+  return { groupId: g.id, segs, gaps: gapsOf(side, segs, side.ready.get(task.taskId)?.readyDay ?? task.startDay) }
 }
+
+/** Teams with work on the task in either plan, in the fixed team order. */
+function teamsOf(taskKey: string): string[] {
+  const keys = new Set<string>()
+  for (const s of sides.value) {
+    for (const d of s.docTaskByKey.get(taskKey)?.demands ?? []) {
+      const g = s.doc.groups.find(x => x.id === d.groupId)
+      if (g) keys.add(g.key)
+    }
+  }
+  return allTeams.value.map(t => t.key).filter(k => keys.has(k))
+}
+
+const projectColor = (key: string) =>
+  sides.value.map(s => s.doc.projects.find(p => p.key === key)?.color).find(Boolean) || '#64748b'
+const projectNameOf = (side: Side, id: string) => side.result.projects.find(p => p.projectId === id)?.name || ''
+const teamName = (key: string) => allTeams.value.find(t => t.key === key)?.name ?? 'Team'
+
+// ---- Rows ----
+
+const ownQuery = ref('')
+const q = computed(() => ownQuery.value.trim().toLowerCase())
+const matches = (t: TaskResult) => !q.value || t.name.toLowerCase().includes(q.value)
+  || projectNameOf(A.value, t.projectId).toLowerCase().includes(q.value)
+
+type Row =
+  | { kind: 'project'; id: string; key: string; color: string; sides: (ProjectResult | null)[]; change: number | null; height: number }
+  | { kind: 'task'; id: string; key: string; color: string; tasks: (TaskResult | null)[]; teams: TeamLane[]; band: boolean
+      change: number | null; moved: boolean; height: number }
+  | { kind: 'team'; id: string; key: string; loads: (GroupLoad | null)[]; count: number; height: number }
+  | { kind: 'teamtask'; id: string; teamKey: string; key: string; color: string; tasks: (TaskResult | null)[]
+      subs: (SubLane | null)[]; height: number }
+
+const collapsed = ref(new Set<string>())
 function toggle(id: string) {
   const s = new Set(collapsed.value)
   if (s.has(id)) s.delete(id)
   else s.add(id)
   collapsed.value = s
 }
-const groupIds = computed(() => (view.value === 'project' ? props.result.projects.map(p => p.projectId) : props.result.groups.map(g => `team:${g.groupId}`)))
+const groupIds = computed(() => (view.value === 'project' ? props.result.projects.map(p => p.projectId) : allTeams.value.map(t => `team:${t.key}`)))
+/** "Projects only": every project (or team) folded. Opening one turns it off. */
 const allCollapsed = computed(() => groupIds.value.length > 0 && groupIds.value.every(id => collapsed.value.has(id)))
 function toggleAll() {
   collapsed.value = allCollapsed.value ? new Set() : new Set(groupIds.value)
 }
 
+/** Height of one team's block in a task row: a bar per side. */
+const blockH = computed(() => (paired.value ? sides.value.length * LH.value + (sides.value.length - 1) * PAIR_GAP : LH.value))
+const blockTop = (i: number) => PAD + i * (blockH.value + TEAM_GAP)
+const subTop = (i: number, si: number) => blockTop(i) + si * (LH.value + PAIR_GAP)
+
 const rows = computed<Row[]>(() => {
   const out: Row[] = []
+  const ss = sides.value
   if (view.value === 'project') {
-    for (const p of props.result.projects) {
-      const tasks = props.result.tasks.filter(t => t.projectId === p.projectId && matches(t))
+    for (const p of A.value.result.projects) {
+      const tasks = A.value.result.tasks.filter(t => t.projectId === p.projectId && matches(t))
       if (q.value && !tasks.length) continue
-      const color = projectColor(p.projectId)
-      out.push({ kind: 'project', id: p.projectId, project: p, color, count: tasks.length, height: 42 })
+      const color = projectColor(p.projectKey)
+      const pSides = ss.map(s => s.projectByKey.get(p.projectKey) ?? null)
+      out.push({
+        kind: 'project', id: p.projectId, key: p.projectKey, color, sides: pSides, height: PROJECT_H,
+        change: cmp.value ? dayChange(pSides[0]?.finish, pSides[1]?.finish) : null,
+      })
       if (collapsed.value.has(p.projectId) && !q.value) continue
-      for (const t of tasks) {
-        const wait = ready.value.get(t.taskId)
-        const lanes = groups.value.map(g => {
-          const segs = merge(t.allocations, g.id)
-          return { group: g, segs, gaps: gapsOf(segs, wait?.readyDay ?? t.startDay) }
+      tasks.forEach((t, i) => {
+        const tSides = ss.map(s => s.taskByKey.get(t.taskKey) ?? null)
+        const teams = teamsOf(t.taskKey).map(k => ({ key: k, name: teamName(k), subs: ss.map((s, si) => subLane(s, tSides[si] ?? undefined, k)) }))
+        const n = teams.length
+        const height = paired.value ? Math.max(MIN_ROW, PAD * 2 + n * blockH.value + Math.max(0, n - 1) * TEAM_GAP) : 30
+        const [ta, tb] = tSides
+        out.push({
+          kind: 'task', id: t.taskId, key: t.taskKey, color, tasks: tSides, teams, band: i % 2 === 1, height,
+          change: cmp.value ? dayChange(ta?.end, tb?.end) : null,
+          moved: !cmp.value || ta?.start !== tb?.start || ta?.end !== tb?.end,
         })
-        out.push({ kind: 'task', id: t.taskId, task: t, color, lanes, wait, height: Math.max(38, 10 + lanes.length * LANE_H) })
-      }
+      })
     }
   } else {
-    for (const load of props.result.groups) {
-      const group = groups.value.find(g => g.id === load.groupId)
-      const tasks = props.result.tasks
-        .map(t => ({ t, segs: merge(t.allocations, load.groupId) }))
-        .filter(x => x.segs.length && matches(x.t))
-        .sort((a, b) => (a.t.startDay ?? 0) - (b.t.startDay ?? 0))
-      const id = `team:${load.groupId}`
-      out.push({ kind: 'team', id, load, count: tasks.length, busy: utilisation(props.result, load.groupId), height: TEAM_PAD + TEAM_CH + 12 })
-      if ((collapsed.value.has(id) && !q.value) || !group) continue
-      for (const { t, segs } of tasks) {
-        out.push({ kind: 'teamtask', id: `${load.groupId}:${t.taskId}`, task: t, color: projectColor(t.projectId), group, segs, height: 34 })
+    for (const team of allTeams.value) {
+      const loads = ss.map(s => s.loadByKey.get(team.key) ?? null)
+      const keys = new Set<string>()
+      const starts = new Map<string, number>()
+      ss.forEach((s, si) => {
+        const g = s.groupByKey.get(team.key)
+        if (!g) return
+        for (const t of s.result.tasks) {
+          if (!t.allocations.some(a => a.groupId === g.id) || !(si === 0 ? matches(t) : matches(A.value.taskByKey.get(t.taskKey) ?? t))) continue
+          keys.add(t.taskKey)
+          starts.set(t.taskKey, Math.min(starts.get(t.taskKey) ?? Infinity, t.startDay ?? Infinity))
+        }
+      })
+      const id = `team:${team.key}`
+      const charts = ss.length
+      out.push({ kind: 'team', id, key: team.key, loads, count: keys.size, height: TEAM_PAD + charts * TEAM_CH.value + (charts - 1) * 12 + 14 })
+      if (collapsed.value.has(id) && !q.value) continue
+      for (const key of [...keys].sort((a, b) => starts.get(a)! - starts.get(b)!)) {
+        const tSides = ss.map(s => s.taskByKey.get(key) ?? null)
+        const any = tSides.find(Boolean)!
+        const projectKey = ss.map(s => s.result.projects.find(p => p.projectId === any.projectId)?.projectKey).find(Boolean) ?? ''
+        out.push({
+          kind: 'teamtask', id: `${id}:${key}`, teamKey: team.key, key, color: projectColor(projectKey), tasks: tSides,
+          subs: ss.map((s, si) => subLane(s, tSides[si] ?? undefined, team.key)),
+          height: cmp.value ? PAD * 2 + 2 * LH.value + PAIR_GAP : 34,
+        })
       }
     }
   }
@@ -297,45 +373,70 @@ const tops = computed(() => {
   }
   return { map: m, total: y }
 })
-const matchCount = computed(() => (q.value ? props.result.tasks.filter(matches).length : 0))
+const noMatch = computed(() => !!q.value && !A.value.result.tasks.some(matches))
 
-/** Project deadlines as lines through the project's rows. */
+/** Project deadlines as dashed lines through the project's task rows; A's is faded where B moved it. */
 const deadlineLines = computed(() => {
   if (view.value !== 'project') return []
-  return props.result.projects.filter(p => p.deadline && tops.value.map.has(p.projectId)).map(p => {
-    const top = tops.value.map.get(p.projectId)!
+  const out: { x: number; top: number; bottom: number; late: boolean; soft: boolean }[] = []
+  for (const r of rows.value) {
+    if (r.kind !== 'project') continue
+    const top = tops.value.map.get(r.id)! + PROJECT_H / 2
     let bottom = top
-    for (const r of rows.value) {
-      if ((r.kind === 'project' && r.id === p.projectId) || (r.kind === 'task' && r.task.projectId === p.projectId)) {
-        bottom = tops.value.map.get(r.id)! + r.height
-      }
+    for (const t of rows.value) {
+      if (t.kind === 'task' && A.value.taskByKey.get(t.key)?.projectId === r.id) bottom = tops.value.map.get(t.id)! + t.height
     }
-    return { x: xEnd(p.deadline!), top, bottom, late: !!p.lateDays }
-  })
+    if (bottom === top) continue
+    for (const d of projectDeadlines(r)) out.push({ x: xEnd(d.date), top: top + 8, bottom, late: d.late, soft: d.soft })
+  }
+  return out
 })
+
+/** One diamond per distinct deadline among the sides. */
+function projectDeadlines(r: Extract<Row, { kind: 'project' }>) {
+  const last = r.sides[r.sides.length - 1]
+  const out: { date: string; late: boolean; soft: boolean }[] = []
+  r.sides.forEach(p => {
+    if (p?.deadline && !out.some(d => d.date === p.deadline)) {
+      out.push({ date: p.deadline, late: !!p.lateDays, soft: cmp.value && p.deadline !== last?.deadline })
+    }
+  })
+  return out
+}
+
+function taskDeadlines(r: Extract<Row, { kind: 'task' }>) {
+  const last = r.tasks[r.tasks.length - 1]
+  const out: { date: string; late: boolean; soft: boolean }[] = []
+  r.tasks.forEach(t => {
+    if (t?.deadline && !out.some(d => d.date === t.deadline)) {
+      out.push({ date: t.deadline, late: !!t.lateDays, soft: cmp.value && t.deadline !== last?.deadline })
+    }
+  })
+  return out
+}
+
+/** Room for the team names at the right of a task label. */
+const teamLabelW = (r: Extract<Row, { kind: 'task' }>) =>
+  Math.min(Math.round(lw.value * 0.4), 18 + Math.max(0, ...r.teams.map(t => t.name.length)) * 6.5)
+
+/** Where a span of a task or project sits on the track. */
+function spanOf(start: string | null | undefined, end: string | null | undefined) {
+  return start && end ? { left: x(start), width: xEnd(end) - x(start) } : null
+}
 
 // ---- Text ----
 
 const people = (n: number) => `${formatNumber(n)} ${n === 1 ? 'person' : 'people'}`
-const peopleShort = (n: number) => formatNumber(n)
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 const shortFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const short = (d: string) => shortFmt.format(new Date(utc(d)))
 const pillFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 const workingDays = (s: Seg) => s.toDay - s.fromDay + 1
-const parallelOf = (t: TaskResult) => docTask(t.taskId)?.parallelPct ?? props.doc.parallelPct ?? DEFAULT_PARALLEL_PCT
 const names = (list: string[], max = 3) =>
   list.length <= max ? list.join(', ') : `${list.slice(0, max).join(', ')} and ${list.length - max} more`
 
-/** The people on a stretch; the first stretch of a team also names the team when there is room. */
-function segLabel(s: Seg, team?: string) {
-  const w = segEnd(s) - x(s.from)
-  const named = team && `${team} · ${people(s.people)}`
-  if (named && w >= named.length * 7 + 16) return named
-  if (w >= 76) return people(s.people)
-  if (w >= 18) return peopleShort(s.people)
-  return ''
-}
+/** A bar shows its people only when there are two or more and there is room for the number. */
+const segLabel = (s: Seg) => (s.people >= 2 - 1e-9 && segEnd(s) - x(s.from) >= 12 ? formatNumber(Math.round(s.people * 10) / 10) : '')
 
 function readyText(r: Readiness) {
   const when = formatDate(r.ready)
@@ -343,99 +444,100 @@ function readyText(r: Readiness) {
   if (r.because.kind === 'notBefore') return `${when}, the project's "not before" date`
   return `${when}, the plan start`
 }
-const waitText = (r: Readiness) =>
-  `${plural(r.waited, 'working day')}: ${names(r.busyTeams)} ${r.busyTeams.length === 1 ? 'was' : 'were'} fully booked`
 
-// ---- Focus, dependencies ----
+// ---- Focus: hovering a task only lights it and marks the tasks it waits for (←) and holds up (→); clicking a task
+// traces its whole chain and fades everything else, until Esc or a click on empty space. The same in every chart. ----
 
+const selected = ref<string | null>(null)
 const hovered = ref<string | null>(null)
-const focusId = computed(() => selected.value ?? hovered.value)
-let selfSelect = false
+const docTaskA = (id: string) => props.doc.tasks.find(t => t.id === id)
+const isProjectId = (id: string) => props.doc.projects.some(p => p.id === id)
 
-/** Selects from inside this timeline (an outside change also scrolls to the item). */
 function pick(id: string | null) {
-  if (selected.value === id) return
-  selfSelect = true
-  selected.value = id
+  selected.value = selected.value === id ? null : id
 }
 
-watch(selected, id => {
-  if (selfSelect) { selfSelect = false; return }
-  if (id) nextTick(() => scrollToItem(id, !props.link))
-})
+type Link = 'before' | 'after'
 
-/** Hover: direct dependencies. Selected: the whole chain before and after the task. A project: its tasks. */
-const related = computed(() => {
-  const id = focusId.value
-  if (!id) return null
-  if (props.doc.projects.some(p => p.id === id)) {
-    return { all: new Set([id, ...props.doc.tasks.filter(t => t.projectId === id).map(t => t.id)]) }
-  }
-  const preds = new Set<string>(), succs = new Set<string>()
-  const deep = selected.value === id
-  const walk = (start: string, next: (t: string) => string[], into: Set<string>) => {
-    const stack = [start]
+/** Tasks that come before and after a task: the direct ones, or with {@code deep} the whole chain. */
+function linksOf(id: string, deep: boolean): Map<string, Link> {
+  const out = new Map<string, Link>()
+  const walk = (next: (t: string) => string[], link: Link) => {
+    const stack = [id]
     while (stack.length) {
       for (const n of next(stack.pop()!)) {
-        if (!into.has(n)) { into.add(n); if (deep) stack.push(n) }
+        if (n !== id && !out.has(n)) { out.set(n, link); if (deep) stack.push(n) }
       }
     }
   }
-  walk(id, t => docTask(t)?.dependsOn ?? [], preds)
-  walk(id, t => props.doc.tasks.filter(x => x.dependsOn.includes(t)).map(x => x.id), succs)
-  return { all: new Set([id, ...preds, ...succs]) }
-})
-
-const arrows = computed(() => {
-  const rel = related.value
-  if (!rel || view.value !== 'project') return []
-  const id = focusId.value!
-  const deep = selected.value === id
-  const mid = (taskId: string) => {
-    const top = tops.value.map.get(taskId)
-    const row = rows.value.find(r => r.id === taskId)
-    return top === undefined || !row ? undefined : top + row.height / 2
-  }
-  const out: string[] = []
-  for (const to of rel.all) {
-    for (const from of docTask(to)?.dependsOn ?? []) {
-      if (!rel.all.has(from) || (!deep && from !== id && to !== id)) continue
-      const a = resultById.value.get(from), b = resultById.value.get(to)
-      const y1 = mid(from), y2 = mid(to)
-      if (!a?.end || !b?.start || y1 === undefined || y2 === undefined) continue
-      const x1 = xEnd(a.end), x2 = x(b.start)
-      const bend = Math.max(18, Math.abs(x2 - x1) / 2)
-      out.push(`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2 - 1} ${y2}`)
-    }
-  }
+  walk(t => docTaskA(t)?.dependsOn ?? [], 'before')
+  walk(t => props.doc.tasks.filter(x => x.dependsOn.includes(t)).map(x => x.id), 'after')
   return out
-})
-
-const isDim = (row: Row) => {
-  const rel = related.value
-  if (!rel) return false
-  if (row.kind === 'task' || row.kind === 'teamtask') return !rel.all.has(row.task.taskId)
-  return false
 }
 
-function onTaskClick(id: string) {
-  if (dragMoved) return
-  pick(selected.value === id ? null : id)
+/** Clicked: the task and its whole chain, or a project and its tasks. Everything else fades. */
+const traced = computed<Set<string> | null>(() => {
+  const id = selected.value
+  if (!id) return null
+  if (isProjectId(id)) return new Set([id, ...props.doc.tasks.filter(t => t.projectId === id).map(t => t.id)])
+  return new Set([id, ...linksOf(id, true).keys()])
+})
+
+/** Before/after marks: the hovered task's direct links, else the clicked task's chain. */
+const anchorId = computed(() => hovered.value ?? (selected.value && !isProjectId(selected.value) ? selected.value : null))
+const marks = computed(() => (anchorId.value ? linksOf(anchorId.value, !hovered.value) : null))
+
+const rowTaskId = (row: Row) => (row.kind === 'task' ? row.id : row.kind === 'teamtask' ? A.value.taskByKey.get(row.key)?.taskId ?? null : null)
+const markOf = (row: Row) => {
+  const id = rowTaskId(row)
+  return id ? marks.value?.get(id) ?? null : null
+}
+const markTitle = (link: Link) => `${link === 'before' ? 'Comes before' : 'Comes after'} ${docTaskA(anchorId.value ?? '')?.name ?? ''}`
+const isLit = (taskId: string) => taskId === hovered.value || taskId === selected.value
+
+function isDim(row: Row) {
+  if (row.kind === 'task' && onlyMoved.value && !row.moved) return true
+  const t = traced.value
+  if (!t) return false
+  if (row.kind === 'task') return !t.has(row.id)
+  if (row.kind === 'teamtask') {
+    const id = rowTaskId(row)
+    return !id || !t.has(id)
+  }
+  return false
+}
+const isFocus = (row: Row) => {
+  if (row.kind === 'project') return row.id === selected.value
+  const id = rowTaskId(row)
+  return !!id && isLit(id)
 }
 
 function onBodyClick(e: MouseEvent) {
   if (dragMoved) return
-  if (!(e.target as HTMLElement).closest('.tl-task-span, .tl-label-task, .tl-gap, .tl-seg, .tl-label-teamtask, .stack-part, .tl-span')) {
-    pick(null)
-  }
+  if (!(e.target as HTMLElement).closest('.hit')) selected.value = null
 }
 
-const markOf = (id: string) => props.marks?.get(id)
+function zoomToRow(row: Row) {
+  let from: string | null = null, to: string | null = null
+  const see = (s?: string | null, e?: string | null) => {
+    if (s && (!from || s < from)) from = s
+    if (e && (!to || e > to)) to = e
+  }
+  if (row.kind === 'project') row.sides.forEach(p => see(p?.start, p?.finish))
+  else if (row.kind === 'task' || row.kind === 'teamtask') row.tasks.forEach(t => see(t?.start, t?.end))
+  if (from && to) zoomToSpan(from, to)
+}
 
 // ---- Tooltip ----
 
-interface TipLine { label: string; text: string; strong?: boolean; bad?: boolean; warn?: boolean }
-interface Tip { x: number; y: number; title: string; subtitle?: string; color?: string; lines: TipLine[]; foot?: string }
+interface TipLine { label: string; text: string; icon?: string; strong?: boolean; bad?: boolean; warn?: boolean }
+interface Tip {
+  x: number; y: number; title: string; subtitle?: string; color?: string
+  lines?: TipLine[]
+  /** A/B table: a label and a cell per side. */
+  table?: { label: string; cells: string[] }[]
+  change?: number | null
+}
 const tip = ref<Tip | null>(null)
 
 function describe(segs: Seg[]) {
@@ -446,117 +548,177 @@ function describe(segs: Seg[]) {
   return segs.map(s => `${people(s.people)} ${short(s.from)} – ${short(s.to)}`).join(', then ')
 }
 
+/** "Waits for" and "Holds up", with the icons of the row marks; in Compare "A → B" where the plans differ. */
+function linkLines(taskKey: string): TipLine[] {
+  const per = sides.value.map(s => {
+    const t = s.docTaskByKey.get(taskKey)
+    if (!t) return null
+    const name = (id: string) => s.doc.tasks.find(x => x.id === id)?.name || '?'
+    return { before: names(t.dependsOn.map(name)), after: names(s.doc.tasks.filter(x => x.dependsOn.includes(t.id)).map(x => x.name || '?')) }
+  })
+  const line = (label: string, icon: string, of: (p: { before: string; after: string }) => string): TipLine[] => {
+    const v = per.map(p => (p ? of(p) : ''))
+    if (!v.some(Boolean)) return []
+    return [{ label, icon, text: v.every(x => x === v[0]) ? v[0] : v.map(x => x || '—').join(' → ') }]
+  }
+  return [...line('Waits for', 'pi-arrow-left', p => p.before), ...line('Holds up', 'pi-arrow-right', p => p.after)]
+}
+
+/** Base: when the task runs, each team's part and why it waits. */
 function taskTip(e: MouseEvent, t: TaskResult, focusGroup?: string): Tip {
+  const side = A.value
   const lines: TipLine[] = []
   if (t.start && t.end && t.startDay !== null && t.endDay !== null) {
     lines.push({ label: 'When', text: `${formatDate(t.start)} – ${formatDate(t.end)} · ${plural(t.endDay - t.startDay + 1, 'working day')}`, strong: true })
   } else {
     lines.push({ label: 'When', text: "Can't be planned (a team has no people, or more than 5 years of work).", bad: true })
   }
-  const task = docTask(t.taskId)
-  for (const g of groups.value) {
+  const task = docTaskA(t.taskId)
+  const parallel = task?.parallelPct ?? props.doc.parallelPct ?? DEFAULT_PARALLEL_PCT
+  for (const g of props.doc.groups) {
     const segs = merge(t.allocations, g.id)
     if (!segs.length) continue
     const d = task?.demands.find(x => x.groupId === g.id)
     const slowed = d && segs.some(s => s.people < d.people - 1e-9)
     const used = segs.reduce((sum, x) => sum + x.people * workingDays(x), 0)
     const work = d
-      ? ` · ${formatNumber(d.effort)} person-days, max ${peopleShort(d.people)}`
+      ? ` · ${formatNumber(d.effort)} person-days, max ${formatNumber(d.people)}`
         + (slowed ? ` (fewer while ${g.name || 'the team'} is busy elsewhere)` : '')
-        + (used > d.effort + 1e-9 ? ` · at ${parallelOf(t)}% parallel, uses ${formatNumber(used)} of the team's time` : '')
+        + (used > d.effort + 1e-9 ? ` · at ${parallel}% parallel, uses ${formatNumber(used)} of the team's time` : '')
       : ''
     lines.push({ label: g.name || 'Team', text: describe(segs) + work, strong: focusGroup === g.id })
   }
-  const r = ready.value.get(t.taskId)
+  const r = side.ready.get(t.taskId)
   if (r) {
     lines.push({ label: 'Can start', text: readyText(r) })
     if (r.waited) {
-      lines.push({ label: 'Waits', text: `${waitText(r)}${r.busyWith.length ? ` with ${names(r.busyWith)}` : ''}`, warn: true })
+      lines.push({
+        label: 'Waits',
+        text: `${plural(r.waited, 'working day')}: ${names(r.busyTeams)} ${r.busyTeams.length === 1 ? 'was' : 'were'} fully booked`
+          + (r.busyWith.length ? ` with ${names(r.busyWith)}` : ''),
+        warn: true,
+      })
     }
   }
-  const deps = task?.dependsOn ?? []
-  if (deps.length > 1) lines.push({ label: 'Waits for', text: deps.map(id => docTask(id)?.name || '?').join(', ') })
+  lines.push(...linkLines(t.taskKey))
   if (t.deadline) {
     const late = t.lateDays ?? 0
     lines.push({ label: 'Deadline', text: `${formatDate(t.deadline)} · ${late ? `${plural(late, 'working day')} late` : 'on time'}`, bad: late > 0 })
   }
-  const foot = view.value === 'project'
-    ? (selected.value === t.taskId ? 'Click again to clear · double-click to zoom in' : 'Click to trace everything it waits for · double-click to zoom in')
-    : undefined
-  return { x: e.clientX, y: e.clientY, title: t.name, subtitle: projectName(t.projectId), color: projectColor(t.projectId), lines, foot }
+  return { x: e.clientX, y: e.clientY, title: t.name, subtitle: projectNameOf(side, t.projectId), color: projectColor(side.result.projects.find(p => p.projectId === t.projectId)?.projectKey ?? ''), lines }
 }
 
-function gapTip(e: MouseEvent, t: TaskResult, group: Group, gap: Gap, r?: Readiness): Tip {
+function gapTip(e: MouseEvent, t: TaskResult, groupId: string, gap: Gap): Tip {
+  const side = A.value
+  const group = props.doc.groups.find(g => g.id === groupId)
   const days = gap.toDay - gap.fromDay + 1
-  const others = busyWith(props.result, [group.id], gap.fromDay, gap.toDay, t.taskId)
-  const started = isPause(t, group, gap)
+  const others = busyWith(side.result, [groupId], gap.fromDay, gap.toDay, t.taskId)
+  const started = t.allocations.some(a => a.groupId === groupId && a.toDay < gap.fromDay)
+  const r = side.ready.get(t.taskId)
   const lines: TipLine[] = [
     ...(!started && r ? [{ label: 'Can start', text: readyText(r) }] : []),
-    { label: 'When', text: `${formatDate(dateOfDay(gap.fromDay))} – ${formatDate(dateOfDay(gap.toDay))} · ${plural(days, 'working day')}`, strong: true },
-    { label: 'Why', text: `${group.name || 'The team'} was fully booked`, warn: true },
+    { label: 'When', text: `${formatDate(side.cal.dateOf(gap.fromDay))} – ${formatDate(side.cal.dateOf(gap.toDay))} · ${plural(days, 'working day')}`, strong: true },
+    { label: 'Why', text: `${group?.name || 'The team'} was fully booked`, warn: true },
   ]
   if (others.length) lines.push({ label: 'Busy with', text: names(others, 5) })
+  return { x: e.clientX, y: e.clientY, title: `${t.name}: ${group?.name || 'team'} ${started ? 'paused' : 'not started yet'}`, lines }
+}
+
+/** Compare: dates, then each team's people and days waited, for A and B. */
+function compareTaskTip(e: MouseEvent, row: Extract<Row, { kind: 'task' }>): Tip {
+  const dates = (t: TaskResult | null) => (t?.start && t.end ? `${short(t.start)} – ${short(t.end)}` : t ? "can't be planned" : '—')
+  const table = [{ label: 'Dates', cells: row.tasks.map(dates) }]
+  for (const team of row.teams) {
+    table.push({
+      label: team.name,
+      cells: team.subs.map((s, si) => {
+        if (!s) return `not in ${si ? 'B' : 'A'}`
+        if (!s.segs.length) return '—'
+        const most = Math.max(...s.segs.map(x => x.people))
+        const waited = s.gaps.reduce((n, g) => n + g.toDay - g.fromDay + 1, 0)
+        return `${people(most)}${waited ? `, waits ${waited} d` : ''}`
+      }),
+    })
+  }
+  const a = row.tasks[0]
   return {
-    x: e.clientX, y: e.clientY, title: `${t.name}: ${group.name || 'team'} ${started ? 'paused' : 'not started yet'}`,
-    color: projectColor(t.projectId), lines, foot: 'Tasks higher in the list, or in a higher-priority project, get people first.',
+    x: e.clientX, y: e.clientY, title: a?.name ?? '', subtitle: a ? projectNameOf(A.value, a.projectId) : undefined,
+    color: row.color, table, lines: linkLines(row.key), change: row.change,
   }
 }
 
-/** A gap after the team's first people (paused), rather than before them (waiting to start). */
-const isPause = (t: TaskResult, group: Group, gap: Gap) =>
-  t.allocations.some(a => a.groupId === group.id && a.toDay < gap.fromDay)
-
-function gapText(row: Extract<Row, { kind: 'task' }>, lane: Lane, gap: Gap) {
-  const days = gap.toDay - gap.fromDay + 1
-  const w = x(dateOfDay(gap.toDay + 1)) - x(dateOfDay(gap.fromDay))
-  if (w < 64) return ''
-  return `${isPause(row.task, lane.group, gap) ? 'paused' : 'waits'} ${days} d`
-}
-
-function projectTip(e: MouseEvent, p: ProjectResult): Tip {
-  const lines: TipLine[] = [{ label: 'Priority', text: `P${p.priority}` }]
-  if (p.start && p.finish) lines.push({ label: 'When', text: `${formatDate(p.start)} – ${formatDate(p.finish)}`, strong: true })
-  if (p.deadline) {
-    const late = p.lateDays ?? 0
-    lines.push({ label: 'Deadline', text: `${formatDate(p.deadline)} · ${late ? `${plural(late, 'working day')} late` : 'on time'}`, bad: late > 0 })
+function projectTip(e: MouseEvent, row: Extract<Row, { kind: 'project' }>): Tip {
+  const [a, b] = row.sides
+  if (!cmp.value) {
+    const lines: TipLine[] = [{ label: 'Priority', text: `P${a!.priority}` }]
+    if (a?.start && a.finish) lines.push({ label: 'When', text: `${formatDate(a.start)} – ${formatDate(a.finish)}`, strong: true })
+    if (a?.deadline) {
+      const late = a.lateDays ?? 0
+      lines.push({ label: 'Deadline', text: `${formatDate(a.deadline)} · ${late ? `${plural(late, 'working day')} late` : 'on time'}`, bad: late > 0 })
+    }
+    return { x: e.clientX, y: e.clientY, title: a?.name ?? '', color: row.color, lines }
   }
-  return { x: e.clientX, y: e.clientY, title: p.name, color: projectColor(p.projectId), lines, foot: 'Double-click to zoom to the project' }
+  const cells = (f: (p: ProjectResult) => string) => [a, b].map(p => (p ? f(p) : '—'))
+  return {
+    x: e.clientX, y: e.clientY, title: a?.name ?? b?.name ?? '', color: row.color, change: row.change,
+    table: [
+      { label: 'Priority', cells: cells(p => `P${p.priority}`) },
+      { label: 'Deadline', cells: cells(p => (p.deadline ? short(p.deadline) : '—')) },
+      { label: 'Done', cells: cells(p => (p.finish ? short(p.finish) : '—')) },
+    ],
+  }
 }
 
-/** Load on a date, and which tasks use the team then with how many people. */
-function teamTip(e: MouseEvent, load: GroupLoad, focusTask?: string): Tip | null {
+/** Over a task row: the tooltip for the wait under the pointer, or for the task. */
+function onTaskMove(e: MouseEvent, row: Extract<Row, { kind: 'task' }>) {
+  if (cmp.value) { tip.value = compareTaskTip(e, row); return }
+  const t = row.tasks[0]
+  if (!t) return
+  const target = (e.target as HTMLElement).closest<HTMLElement>('[data-group]')
+  const groupId = target?.dataset.group
+  const gi = target?.dataset.gap
+  const lane = row.teams.map(l => l.subs[0]).find(s => s?.groupId === groupId)
+  tip.value = lane && gi !== undefined ? gapTip(e, t, lane.groupId, lane.gaps[Number(gi)]) : taskTip(e, t, groupId)
+}
+
+/** Load on a date, and which tasks use the team then. */
+function teamTip(e: MouseEvent, teamKey: string, focusTask?: string): Tip | null {
   const date = dateAt(e.clientX)
   if (!date) return null
-  const seg = load.load.find(s => s.from <= date && date <= s.to)
   const dow = new Date(utc(date)).getUTCDay()
-  const lines: TipLine[] = []
-  if (dow === 0 || dow === 6) {
-    lines.push({ label: formatDate(date), text: 'Weekend' })
-  } else {
-    const busy = seg?.people ?? 0
-    const pct = load.capacity > 0 ? Math.round((busy / load.capacity) * 100) : 0
-    lines.push({ label: formatDate(date), text: `${people(busy)} of ${formatNumber(load.capacity)} busy (${pct}%)`, strong: true })
-    for (const t of props.result.tasks) {
-      const a = t.allocations.find(s => s.groupId === load.groupId && s.from <= date && date <= s.to)
-      if (a) lines.push({ label: t.name, text: `${people(a.people)} · ${projectName(t.projectId)}`, strong: t.taskId === focusTask })
-    }
-    if (busy < load.capacity - 1e-9) lines.push({ label: 'Free', text: people(+(load.capacity - busy).toFixed(2)) })
+  if (dow === 0 || dow === 6) return { x: e.clientX, y: e.clientY, title: teamName(teamKey), lines: [{ label: formatDate(date), text: 'Weekend' }] }
+  const busyOn = (s: Side) => {
+    const load = s.loadByKey.get(teamKey)
+    if (!load) return null
+    return { load, busy: load.load.find(x => x.from <= date && date <= x.to)?.people ?? 0 }
   }
-  return { x: e.clientX, y: e.clientY, title: load.name, subtitle: `Team of ${people(load.capacity)}`, lines }
+  if (cmp.value) {
+    return {
+      x: e.clientX, y: e.clientY, title: `${teamName(teamKey)} on ${formatDate(date)}`,
+      table: [{
+        label: 'Busy',
+        cells: sides.value.map(s => {
+          const b = busyOn(s)
+          return b ? `${formatNumber(b.busy)} of ${formatNumber(b.load.capacity)}` : `not in ${s.key.toUpperCase()}`
+        }),
+      }],
+    }
+  }
+  const b = busyOn(A.value)
+  if (!b) return null
+  const pct = b.load.capacity > 0 ? Math.round((b.busy / b.load.capacity) * 100) : 0
+  const lines: TipLine[] = [{ label: formatDate(date), text: `${people(b.busy)} of ${formatNumber(b.load.capacity)} busy (${pct}%)`, strong: true }]
+  for (const t of props.result.tasks) {
+    const a = t.allocations.find(s => s.groupId === b.load.groupId && s.from <= date && date <= s.to)
+    if (a) lines.push({ label: t.name, text: `${people(a.people)} · ${projectNameOf(A.value, t.projectId)}`, strong: t.taskId === focusTask })
+  }
+  if (b.busy < b.load.capacity - 1e-9) lines.push({ label: 'Free', text: people(+(b.load.capacity - b.busy).toFixed(2)) })
+  return { x: e.clientX, y: e.clientY, title: b.load.name, subtitle: `Team of ${people(b.load.capacity)}`, lines }
 }
 
-/** Over a task bar: the tooltip for the pause under the pointer, or for the task with the lane's team highlighted. */
-function onTaskMove(e: MouseEvent, row: Extract<Row, { kind: 'task' }>) {
-  const target = e.target as HTMLElement
-  const groupId = target.closest<HTMLElement>('[data-group]')?.dataset.group
-  const lane = row.lanes.find(l => l.group.id === groupId)
-  const gap = target.dataset.gap !== undefined ? lane?.gaps[Number(target.dataset.gap)] : undefined
-  tip.value = lane && gap ? gapTip(e, row.task, lane.group, gap, row.wait) : taskTip(e, row.task, groupId)
-}
-
-function onTeamMove(e: MouseEvent, load: GroupLoad) {
+function onTeamMove(e: MouseEvent, teamKey: string) {
   const taskId = (e.target as Element).getAttribute('data-task') ?? undefined
-  tip.value = teamTip(e, load, taskId)
+  tip.value = teamTip(e, teamKey, taskId)
   hovered.value = taskId ?? null
 }
 
@@ -570,43 +732,82 @@ const tipStyle = computed(() => {
 
 // ---- Team charts ----
 
-const dateOfDay = (i: number) => cal.value.dateOf(i)
+interface Rect { x: number; w: number; y: number; h: number; color: string; taskId: string }
 
-/** Stacked load per team, one rectangle per task and stretch, in chart coordinates (0 at the top of the chart). */
+/** Stacked load per team and side, one rectangle per task and stretch (0 at the top of the chart). */
 const teamCharts = computed(() => {
-  const out = new Map<string, { rects: { x: number; w: number; y: number; h: number; color: string; taskId: string }[]; grid: number[] }>()
+  const out = new Map<string, { rects: Rect[]; grid: number[]; cap: number }[]>()
   if (view.value !== 'team') return out
-  for (const load of props.result.groups) {
-    const cap = load.capacity
-    const rects: { x: number; w: number; y: number; h: number; color: string; taskId: string }[] = []
-    if (cap > 0) {
-      const slices = teamSlices(props.result, load.groupId)
-      slices.forEach((s, i) => {
-        const x0 = x(dateOfDay(s.fromDay))
-        const x1 = slices[i + 1]?.fromDay === s.toDay + 1 ? x(dateOfDay(s.toDay + 1)) : xEnd(dateOfDay(s.toDay))
-        for (const part of s.parts) {
-          const h = (TEAM_CH * part.people) / cap
-          rects.push({ x: x0, w: x1 - x0, y: TEAM_CH - (TEAM_CH * part.y0) / cap - h, h, color: projectColor(part.projectId), taskId: part.taskId })
-        }
-      })
-    }
-    const grid = cap > 1 && cap <= 24 ? Array.from({ length: Math.ceil(cap) - 1 }, (_, i) => TEAM_CH - (TEAM_CH * (i + 1)) / cap) : []
-    out.set(load.groupId, { rects, grid })
+  const ch = TEAM_CH.value
+  for (const team of allTeams.value) {
+    out.set(team.key, sides.value.map(s => {
+      const load = s.loadByKey.get(team.key)
+      const cap = load?.capacity ?? 0
+      const rects: Rect[] = []
+      if (load && cap > 0) {
+        const slices = teamSlices(s.result, load.groupId)
+        slices.forEach((sl, i) => {
+          const x0 = x(s.cal.dateOf(sl.fromDay))
+          const x1 = slices[i + 1]?.fromDay === sl.toDay + 1 ? x(s.cal.dateOf(sl.toDay + 1)) : xEnd(s.cal.dateOf(sl.toDay))
+          for (const part of sl.parts) {
+            const h = (ch * part.people) / cap
+            const pk = s.result.projects.find(p => p.projectId === part.projectId)?.projectKey ?? ''
+            rects.push({ x: x0, w: x1 - x0, y: ch - (ch * part.y0) / cap - h, h, color: projectColor(pk), taskId: part.taskId })
+          }
+        })
+      }
+      const grid = cap > 1 && cap <= 24 ? Array.from({ length: Math.ceil(cap) - 1 }, (_, i) => ch - (ch * (i + 1)) / cap) : []
+      return { rects, grid, cap }
+    }))
   }
   return out
 })
+const chartTop = (si: number) => TEAM_PAD + si * (TEAM_CH.value + 12)
 
-const loadSegs = (load: GroupLoad) => linkNext(load.load.map(s => ({ ...s, next: undefined as string | undefined })))
-function loadPath(load: GroupLoad, h: number, onlyFull = false) {
-  if (!(load.capacity > 0)) return ''
-  const yOf = (busy: number) => h * (1 - Math.min(1, busy / load.capacity))
-  return loadSegs(load).filter(s => !onlyFull || s.people >= load.capacity - 1e-9)
-    .map(s => `M ${x(s.from)} ${h} V ${yOf(s.people)} H ${segEnd(s)} V ${h} Z`).join(' ')
-}
-const footer = computed(() => props.result.groups.map(load => ({
-  load, busy: utilisation(props.result, load.groupId), area: loadPath(load, FOOT_CH), full: loadPath(load, FOOT_CH, true),
-})))
+// ---- Team load footer ----
+
+/** Each side's load as a step path, scaled to the larger team size of the two. */
+const footer = computed(() => allTeams.value.map(team => {
+  const loads = sides.value.map(s => s.loadByKey.get(team.key) ?? null)
+  const top = Math.max(0.0001, ...loads.map(l => l?.capacity ?? 0)) * 1.12
+  const yOf = (busy: number) => FOOT_CH * (1 - Math.min(1, busy / top))
+  const paths = loads.map(load => {
+    if (!load || !(load.capacity > 0)) return null
+    // One step path per run of back-to-back stretches, from the baseline and back down to it.
+    const runs: string[] = []
+    let run = '', end: number | null = null
+    for (const seg of linkNext(load.load.map(s => ({ ...s, next: undefined as string | undefined })))) {
+      const x0 = x(seg.from)
+      if (end === null || Math.abs(end - x0) > 0.5) {
+        if (run) runs.push(`${run} V ${FOOT_CH}`)
+        run = `M ${x0} ${FOOT_CH}`
+      }
+      end = segEnd(seg)
+      run += ` V ${yOf(seg.people)} H ${end}`
+    }
+    if (run) runs.push(`${run} V ${FOOT_CH}`)
+    return { area: runs.map(r => `${r} Z`).join(' '), line: runs.join(' '), cap: yOf(load.capacity) }
+  })
+  const sizes = loads.map(l => (l ? formatNumber(l.capacity) : '—'))
+  const busy = sides.value.map((s, i) => (loads[i] ? utilisation(s.result, loads[i]!.groupId) : null))
+  const pct = (b: number | null) => (b === null ? '—' : `${Math.round(b * 100)}%`)
+  const one = loads[0]?.capacity ?? loads[1]?.capacity ?? 0
+  return {
+    key: team.key, name: team.name, paths, loads,
+    size: cmp.value && sizes[0] !== sizes[1] ? `${sizes[0]} → ${sizes[1]} people` : `${formatNumber(one)} ${one === 1 ? 'person' : 'people'}`,
+    busy: cmp.value ? `${pct(busy[0])} → ${pct(busy[1])} busy` : `${pct(busy[0])} busy`,
+  }
+}))
 const footerH = computed(() => (view.value === 'project' && footer.value.length ? 30 + (footerOpen.value ? footer.value.length * FOOT_ROW : 0) : 0))
+
+function footerReadout(f: (typeof footer.value)[number]) {
+  const d = hoverDate.value
+  if (!d) return f.busy
+  const dow = new Date(utc(d)).getUTCDay()
+  if (dow === 0 || dow === 6) return 'weekend'
+  return f.loads.map(l => (l ? `${formatNumber(l.load.find(s => s.from <= d && d <= s.to)?.people ?? 0)} of ${formatNumber(l.capacity)}` : '—'))
+    .join(' → ') + ' busy'
+}
 
 // ---- Crosshair ----
 
@@ -634,14 +835,6 @@ function onHover(e: MouseEvent) {
 }
 const hoverDate = computed(() => (hoverDay.value === null ? null : isoOf(origin.value + hoverDay.value * DAY_MS)))
 const hoverLabel = computed(() => (hoverDate.value ? `${pillFmt.format(new Date(utc(hoverDate.value)))} · W${isoWeek(hoverDate.value)}` : ''))
-function footerReadout(load: GroupLoad, busy: number | null) {
-  const d = hoverDate.value
-  if (!d) return busy === null ? '' : `${Math.round(busy * 100)}% busy`
-  const dow = new Date(utc(d)).getUTCDay()
-  if (dow === 0 || dow === 6) return 'weekend'
-  const now = load.load.find(s => s.from <= d && d <= s.to)?.people ?? 0
-  return `${peopleShort(now)} of ${formatNumber(load.capacity)} busy`
-}
 
 function onLeave() {
   tip.value = null
@@ -655,8 +848,7 @@ function onLeave() {
 const scrollLeft = ref(0)
 const viewW = ref(800)
 const fitPx = computed(() => Math.min(40, Math.max(0.2, (viewW.value - 16) / totalDays.value)))
-const minPx = fitPx
-const clampPx = (p: number) => Math.min(MAX_PX, Math.max(minPx.value, p))
+const clampPx = (p: number) => Math.min(MAX_PX, Math.max(fitPx.value, p))
 
 type Preset = 'month' | 'quarter' | 'half' | 'all'
 const preset = ref<Preset | null>('all')
@@ -733,17 +925,6 @@ function zoomToSpan(from: string, to: string) {
   const days = dayOf(to) + 1 - dayOf(from)
   const pad = Math.max(2, days * 0.15)
   showRange(dayOf(from) - pad, days + 2 * pad)
-}
-
-function onOverview(start: number, days: number) {
-  preset.value = null
-  const el = scroller.value
-  if (!el) return
-  cancelAnimationFrame(anim)
-  stopInertia()
-  const p = clampPx(viewW.value / days)
-  if (p !== px.value) px.value = p
-  nextTick(() => setScroll(el, start * p))
 }
 
 function onWheel(e: WheelEvent) {
@@ -836,7 +1017,6 @@ function onPointerUp(e: PointerEvent) {
   drag = null
 }
 
-/** Scrolls and updates the overview right away (the scroll event can come a frame later). */
 function setScroll(el: HTMLElement, left: number) {
   el.scrollLeft = left
   scrollLeft.value = el.scrollLeft
@@ -861,40 +1041,50 @@ function onResizeUp() { resize = null }
 // ---- Full screen, keys, search ----
 
 const full = ref(false)
-const search = ref<{ $el: HTMLElement } | null>(null)
+const searchOpen = ref(false)
+const searchInput = ref<HTMLInputElement>()
 watch(full, f => {
   document.body.style.overflow = f ? 'hidden' : ''
   nextTick(() => scroller.value?.focus({ preventScroll: true }))
 })
 
-/** Brings a task or project into view; {@code sideways} also scrolls to its start. */
-function scrollToItem(id: string, sideways = true) {
+function openSearch() {
+  searchOpen.value = true
+  nextTick(() => searchInput.value?.focus())
+}
+function closeSearch() {
+  ownQuery.value = ''
+  searchOpen.value = false
+  scroller.value?.focus({ preventScroll: true })
+}
+
+function scrollToItem(id: string) {
   const el = scroller.value
   if (!el) return
-  const t = resultById.value.get(id)
-  const p = props.result.projects.find(x => x.projectId === id)
-  const start = t?.start ?? p?.start
-  if (!t && !p) return
-  const rowId = view.value === 'project' || p ? id : rows.value.find(r => r.kind === 'teamtask' && r.task.taskId === id)?.id
-  const top = rowId ? tops.value.map.get(rowId) : undefined
+  const t = A.value.result.tasks.find(x => x.taskId === id)
+  const top = tops.value.map.get(id)
   el.scrollTo({
     top: top === undefined ? el.scrollTop : Math.max(0, top - 80),
-    left: sideways && start ? Math.max(0, x(start) - 80) : el.scrollLeft,
+    left: t?.start ? Math.max(0, x(t.start) - 80) : el.scrollLeft,
     behavior: 'smooth',
   })
 }
 
 function onSearchKey(e: KeyboardEvent) {
   if (e.key === 'Enter') {
-    const first = props.result.tasks.find(t => q.value && matches(t))
+    const first = A.value.result.tasks.find(t => q.value && matches(t))
     if (first) {
-      pick(first.taskId)
+      selected.value = first.taskId
       nextTick(() => scrollToItem(first.taskId))
     }
   } else if (e.key === 'Escape') {
-    query.value = ''
-    scroller.value?.focus({ preventScroll: true })
+    e.preventDefault()
+    closeSearch()
   }
+}
+
+function isEditable(el: EventTarget | null) {
+  return el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
 }
 
 function onKey(e: KeyboardEvent) {
@@ -906,20 +1096,27 @@ function onKey(e: KeyboardEvent) {
   } else if (k === '+' || k === '=') manualZoom(px.value * 1.6)
   else if (k === '-' || k === '_') manualZoom(px.value / 1.6)
   else if (k === '0') fit(true)
-  else if ((k === 'f' || k === 'F') && !props.compact) full.value = !full.value
+  else if (k === 'f' || k === 'F') full.value = !full.value
   else if (k === 'Home') el.scrollTo({ left: Math.max(0, startX.value - 40), behavior: 'smooth' })
-  else if (k === '/') search.value?.$el.focus()
   else if (k === 'Escape') {
-    if (selected.value) pick(null)
+    if (selected.value) selected.value = null
     else if (full.value) full.value = false
     else return
   } else return
   e.preventDefault()
 }
 
+/** "/" opens the search from anywhere on the page; Esc leaves full screen. */
 function onWindowKey(e: KeyboardEvent) {
-  if (full.value && e.key === 'Escape' && !(e.target instanceof HTMLElement && e.target.closest('.tl'))) full.value = false
+  if (e.key === '/' && !isEditable(e.target) && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault()
+    openSearch()
+  } else if (full.value && e.key === 'Escape' && !(e.target instanceof HTMLElement && e.target.closest('.tl'))) {
+    full.value = false
+  }
 }
+
+const KEYS = 'Click a task to trace its chain · Drag to move · Ctrl/⌘ + scroll, or scroll on the dates, to zoom · ← → move · + − zoom · 0 fit · F full screen · / search'
 
 // ---- Lifecycle ----
 
@@ -946,16 +1143,7 @@ onMounted(() => {
   boxW.value = el.clientWidth
   viewW.value = el.clientWidth - lw.value
   resizeObserver.observe(el)
-  // Shown again next to a linked timeline: take its zoom and scroll instead of fitting (and moving it too).
-  const l = props.link
-  if (!l || l.from === null) { fit(); return }
-  applying = true
-  px.value = l.px
-  preset.value = l.preset as Preset | null
-  nextTick(() => {
-    setScroll(el, l.left)
-    applying = false
-  })
+  fit()
 })
 onBeforeUnmount(() => {
   const el = scroller.value
@@ -969,63 +1157,70 @@ onBeforeUnmount(() => {
   stopInertia()
   document.body.style.overflow = ''
 })
-watch(view, () => { tip.value = null })
+watch([view, layout], () => { tip.value = null })
 
-// ---- Shared zoom and scroll (compare view) ----
-
-const me = Symbol('timeline')
-let applying = false
-watch([px, scrollLeft], () => {
-  const l = props.link
-  if (!l || applying) return
-  if (Math.abs(l.px - px.value) < 1e-6 && Math.abs(l.left - scrollLeft.value) < 0.5) return
-  Object.assign(l, { px: px.value, left: scrollLeft.value, preset: preset.value, from: me })
-})
-watch(() => props.link && [props.link.px, props.link.left, props.link.from], () => {
-  const l = props.link
-  const el = scroller.value
-  if (!l || !el || l.from === me || l.from === null) return
-  applying = true
-  cancelAnimationFrame(anim)
-  stopInertia()
-  px.value = l.px
-  preset.value = l.preset as Preset | null
+const root = ref<HTMLElement>()
+const footEl = ref<HTMLElement>()
+/** Shows the team-load footer: project view, footer open, timeline scrolled into view. */
+function showLoad() {
+  view.value = 'project'
+  footerOpen.value = true
+  full.value = false
   nextTick(() => {
-    setScroll(el, l.left)
-    applying = false
+    root.value?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    flash(footEl.value)
   })
-})
-
-const overviewBars = computed<OverviewBar[]>(() => props.result.projects.filter(p => p.start && p.finish).map(p => ({
-  from: dayOf(p.start!), to: dayOf(p.finish!) + 1, color: projectColor(p.projectId), late: !!p.lateDays,
-})))
-const overviewMarks = computed(() => [
-  { day: dayOf(props.result.startDate), kind: 'start' as const },
-  ...(todayX.value !== null ? [{ day: dayOf(today), kind: 'today' as const }] : []),
-])
+}
+defineExpose({ showLoad })
 </script>
 
 <template>
-  <div class="tl" :class="{ full }" :style="{ '--label-w': `${lw}px` }">
-    <div v-if="!bare" class="tl-toolbar">
+  <div ref="root" class="tl ui-card" :class="{ full }" :style="{ '--label-w': `${lw}px` }">
+    <div class="tl-toolbar">
       <SelectButton v-model="view" :options="viewOptions" option-label="label" option-value="value" :allow-empty="false" size="small">
         <template #option="{ option }"><i :class="option.icon" /> {{ option.label }}</template>
       </SelectButton>
-      <IconField class="tl-search">
-        <InputIcon class="pi pi-search" />
-        <InputText ref="search" v-model="query" size="small" placeholder="Find a task or project" aria-label="Find a task or project"
-                   @keydown="onSearchKey" />
-      </IconField>
-      <span v-if="q" class="tl-count">{{ matchCount ? `${plural(matchCount, 'task')} · Enter to jump` : 'No match' }}</span>
+      <span v-if="searchOpen" class="tl-search">
+        <i class="pi pi-search" />
+        <input ref="searchInput" v-model="ownQuery" placeholder="Find a task" aria-label="Find a task" @keydown="onSearchKey" />
+        <span v-if="noMatch" class="tl-nomatch">No match</span>
+        <button type="button" class="tl-search-x" aria-label="Close search" @click="closeSearch"><i class="pi pi-times" /></button>
+      </span>
+      <Button v-else v-tooltip.bottom="'Find a task (/)'" icon="pi pi-search" text rounded severity="secondary" size="small"
+              aria-label="Find a task" @click="openSearch" />
+      <Button :label="view === 'project' ? 'Projects only' : 'Teams only'" :icon="allCollapsed ? 'pi pi-angle-double-down' : 'pi pi-angle-double-up'"
+              size="small" severity="secondary" :outlined="!allCollapsed" :class="{ 'tl-on': allCollapsed }" @click="toggleAll" />
       <span class="tl-spacer" />
+      <template v-if="cmp && view === 'project'">
+        <SelectButton v-model="layout" :options="layoutOptions" option-label="label" option-value="value" :allow-empty="false"
+                      size="small" aria-label="Compare layout" />
+        <label class="tl-check"><Checkbox v-model="onlyMoved" binary input-id="tl-moved" /> Only moved tasks</label>
+      </template>
       <SelectButton :model-value="preset" :options="presetOptions" option-label="label" option-value="value" size="small"
                     :allow-empty="false" aria-label="Zoom" @update:model-value="choosePreset" />
-      <Button v-if="!compact" v-tooltip.bottom="full ? 'Exit full screen (F or Esc)' : 'Full screen (F)'" :icon="full ? 'pi pi-window-minimize' : 'pi pi-window-maximize'"
-              text rounded size="small" :aria-label="full ? 'Exit full screen' : 'Full screen'" @click="full = !full" />
+      <i v-tooltip.bottom="KEYS" class="pi pi-question-circle ui-info tl-keys" aria-label="Keyboard and mouse" />
+      <Button v-tooltip.bottom="full ? 'Exit full screen (F or Esc)' : 'Full screen (F)'" :icon="full ? 'pi pi-window-minimize' : 'pi pi-window-maximize'"
+              text rounded severity="secondary" size="small" :aria-label="full ? 'Exit full screen' : 'Full screen'" @click="full = !full" />
     </div>
 
-    <TimelineOverview v-if="!bare" :total-days="totalDays" :view-start="scrollLeft / px" :view-days="viewW / px" :bars="overviewBars"
-                      :marks="overviewMarks" @view="onOverview" />
+    <div class="tl-legend">
+      <template v-if="view === 'project' && cmp && !paired">
+        <span><i class="lg-ghost" /><span class="ab ab-a">A</span> outline</span>
+        <span><i class="lg-bar" /><span class="ab ab-b">B</span> bar</span>
+        <span><i class="lg-diamond" /> deadline</span>
+      </template>
+      <template v-else>
+        <span><i class="lg-bar" /> people on it (number when 2+)</span>
+        <span v-if="view === 'project'"><i class="lg-wait" /> waiting or paused</span>
+        <span v-else><i class="lg-cap" /> team size</span>
+        <span v-if="view === 'project'"><i class="lg-diamond" /> deadline</span>
+        <template v-if="cmp">
+          <span class="lg-sep" />
+          <span><i class="lg-bar side-a" /><span class="ab ab-a">A</span> {{ view === 'project' ? 'upper line' : 'upper chart' }}</span>
+          <span><i class="lg-bar side-b" /><span class="ab ab-b">B</span> {{ view === 'project' ? 'lower line' : 'lower chart' }}</span>
+        </template>
+      </template>
+    </div>
 
     <div ref="scroller" class="tl-scroll" tabindex="0" :style="{ maxHeight: full ? undefined : maxHeight }" @pointerdown="onPointerDown" @pointermove="onPointerMove"
          @pointerup="onPointerUp" @pointercancel="onPointerUp" @mousemove="onHover" @mouseleave="onLeave"
@@ -1033,17 +1228,14 @@ const overviewMarks = computed(() => [
       <div class="tl-canvas" :style="{ width: `${lw + width}px` }">
         <div class="tl-axis-row">
           <div class="tl-corner">
-            <button class="tl-collapse" type="button" :title="allCollapsed ? 'Expand all' : 'Collapse all'" @click="toggleAll">
-              <i class="pi" :class="allCollapsed ? 'pi-angle-double-down' : 'pi-angle-double-up'" />
-            </button>
             {{ view === 'project' ? 'Project and task' : 'Team and task' }}
             <span class="tl-resize" title="Drag to resize" @pointerdown.stop="onResizeDown" @pointermove="onResizeMove"
                   @pointerup="onResizeUp" @pointercancel="onResizeUp" />
           </div>
           <div class="tl-axis" :style="{ width: `${width}px` }" title="Scroll here to zoom">
-            <div v-for="(m, i) in axis.top" :key="`a${i}`" class="tl-band top" :class="{ strong: m.strong }"
+            <div v-for="(m, i) in axis.top" :key="`a${i}`" class="tl-tick top" :class="{ strong: m.strong }"
                  :style="{ left: `${m.left}px`, width: `${m.width}px` }"><span>{{ m.label }}</span></div>
-            <div v-for="(t, i) in axis.bottom" :key="`b${i}`" class="tl-band bottom" :style="{ left: `${t.left}px`, width: `${t.width}px` }">
+            <div v-for="(t, i) in axis.bottom" :key="`b${i}`" class="tl-tick bottom" :style="{ left: `${t.left}px`, width: `${t.width}px` }">
               {{ t.label }}
             </div>
             <div class="tl-flag start" :style="{ left: `${startX}px` }">{{ today === result.startDate ? 'Start · today' : 'Start' }}</div>
@@ -1058,159 +1250,191 @@ const overviewMarks = computed(() => [
             <line v-for="(m, i) in axis.top" :key="`ml${i}`" :x1="m.left" :x2="m.left" y1="0" :y2="tops.total" class="month-line" />
             <line :x1="startX" :x2="startX" y1="0" :y2="tops.total" class="start-line" />
             <line v-if="todayX !== null" :x1="todayX" :x2="todayX" y1="0" :y2="tops.total" class="today-line" />
-            <line v-for="(d, i) in deadlineLines" :key="`d${i}`" :x1="d.x" :x2="d.x" :y1="d.top + 8" :y2="d.bottom"
-                  class="deadline-line" :class="{ late: d.late }" />
-            <template v-if="hoverDay !== null">
-              <rect v-if="px >= 6" :x="hoverDay * px" y="0" :width="px" :height="tops.total" class="cross" />
-              <line :x1="hoverDay * px + px / 2" :x2="hoverDay * px + px / 2" y1="0" :y2="tops.total" class="cross-line" />
-            </template>
           </svg>
 
           <div v-for="row in rows" :key="row.id" class="tl-row" :class="[`tl-${row.kind}`, {
-                 dim: isDim(row),
-                 focus: (row.kind === 'task' || row.kind === 'teamtask') && row.task.taskId === focusId,
+                 dim: isDim(row), focus: isFocus(row), band: row.kind === 'task' && row.band,
                }]" :style="{ height: `${row.height}px` }">
             <!-- Project heading -->
             <template v-if="row.kind === 'project'">
-              <div class="tl-label tl-label-group" @click="toggle(row.id)">
-                <i class="pi" :class="collapsed.has(row.id) && !q ? 'pi-chevron-right' : 'pi-chevron-down'" />
+              <div class="tl-label tl-label-group">
+                <button type="button" class="chev" :aria-label="`${collapsed.has(row.id) && !q ? 'Expand' : 'Collapse'} ${row.sides[0]?.name}`"
+                        @click="toggle(row.id)">
+                  <i class="pi" :class="collapsed.has(row.id) && !q ? 'pi-chevron-right' : 'pi-chevron-down'" />
+                </button>
                 <span class="dot" :style="{ background: row.color }" />
-                <span class="name">{{ row.project.name }}</span>
-                <span v-if="markOf(row.id)?.text" class="tl-badge" :data-tone="markOf(row.id)!.tone">{{ markOf(row.id)!.text }}</span>
-                <span v-if="row.project.lateDays" class="meta late">{{ row.project.lateDays }} d late</span>
-                <span class="meta">P{{ row.project.priority }} · {{ plural(row.count, 'task') }}</span>
-              </div>
-              <div class="tl-track">
-                <div v-if="row.project.start && row.project.finish" class="tl-span"
-                     :style="{ left: `${x(row.project.start)}px`, width: `${xEnd(row.project.finish) - x(row.project.start)}px`, background: row.color }"
-                     :class="{ marked: markOf(row.id) }" :data-tone="markOf(row.id)?.tone"
-                     @mousemove="tip = projectTip($event, row.project)" @mouseleave="tip = null" @click="onTaskClick(row.id)"
-                     @dblclick="zoomToSpan(row.project.start, row.project.finish)" />
-                <div v-if="row.project.lateDays && row.project.deadline && row.project.finish" class="tl-overrun"
-                     :style="{ left: `${xEnd(row.project.deadline)}px`, width: `${xEnd(row.project.finish) - xEnd(row.project.deadline)}px` }"
-                     @mousemove="tip = projectTip($event, row.project)" @mouseleave="tip = null" />
-                <span v-if="row.project.finish" class="tl-span-label" :style="{ left: `${xEnd(row.project.finish) + 8}px` }">
-                  done {{ short(row.project.finish) }}
+                <span class="name hit" @click="pick(row.id)">{{ row.sides[0]?.name }}</span>
+                <ChangeTag v-if="cmp" :days="row.change" hide-same />
+                <span class="meta">
+                  <template v-if="cmp && row.sides[1] && row.sides[1].priority !== row.sides[0]?.priority">
+                    P{{ row.sides[0]?.priority }} → <b class="prio-b">P{{ row.sides[1].priority }}</b>
+                  </template>
+                  <template v-else>P{{ row.sides[0]?.priority }}</template>
                 </span>
-                <span v-if="row.project.deadline" class="tl-deadline" :class="{ late: row.project.lateDays }"
-                      :style="{ left: `${xEnd(row.project.deadline)}px` }" @mousemove="tip = projectTip($event, row.project)"
-                      @mouseleave="tip = null" />
+              </div>
+              <div class="tl-track" @mousemove="tip = projectTip($event, row)" @mouseleave="tip = null" @dblclick="zoomToRow(row)">
+                <template v-if="paired">
+                  <template v-for="(p, si) in row.sides" :key="si">
+                    <div v-if="spanOf(p?.start, p?.finish)" class="sum span hit" :class="{ soft: cmp && si === 0 }" @click="pick(row.id)"
+                         :style="{ left: `${spanOf(p?.start, p?.finish)!.left}px`, width: `${spanOf(p?.start, p?.finish)!.width}px`,
+                                   top: `${cmp ? 12 + si * 8 : 16}px`, background: row.color }" />
+                  </template>
+                </template>
+                <template v-else>
+                  <div v-if="spanOf(row.sides[0]?.start, row.sides[0]?.finish)" class="ghost span"
+                       :style="{ left: `${spanOf(row.sides[0]?.start, row.sides[0]?.finish)!.left}px`, width: `${spanOf(row.sides[0]?.start, row.sides[0]?.finish)!.width}px` }" />
+                  <div v-if="spanOf(row.sides[1]?.start, row.sides[1]?.finish)" class="sum span hit" @click="pick(row.id)"
+                       :style="{ left: `${spanOf(row.sides[1]?.start, row.sides[1]?.finish)!.left}px`, width: `${spanOf(row.sides[1]?.start, row.sides[1]?.finish)!.width}px`,
+                                 top: '16px', background: row.color }" />
+                </template>
+                <span v-if="row.sides.some(p => p?.finish)" class="done"
+                      :style="{ left: `${Math.max(...row.sides.map(p => (p?.finish ? xEnd(p.finish) : 0))) + 8}px` }">
+                  done {{ short(row.sides[row.sides.length - 1]?.finish ?? row.sides[0]!.finish!) }}
+                </span>
+                <span v-for="d in projectDeadlines(row)" :key="d.date" class="diamond" :class="{ late: d.late, soft: d.soft }"
+                      :style="{ left: `${xEnd(d.date)}px` }" />
               </div>
             </template>
 
             <!-- Task, by project -->
             <template v-else-if="row.kind === 'task'">
-              <div class="tl-label tl-label-task" @click="onTaskClick(row.id)" @mouseenter="hovered = row.id" @mouseleave="hovered = null">
-                <span class="name" :class="{ bad: !row.task.finished }">{{ row.task.name }}</span>
-                <span v-if="markOf(row.id)?.text" class="tl-badge" :data-tone="markOf(row.id)!.tone">{{ markOf(row.id)!.text }}</span>
-                <span class="lanes">
-                  <span v-for="l in row.lanes" :key="l.group.id" class="lane-name" :class="{ none: !l.segs.length }">{{ l.group.name }}</span>
+              <div class="tl-label tl-label-task hit" :style="{ '--team-w': `${paired ? teamLabelW(row) : 0}px` }"
+                   @click="pick(row.id)" @mouseenter="hovered = row.id" @mouseleave="hovered = null">
+                <i v-if="markOf(row)" class="pi dep-mark" :class="markOf(row) === 'before' ? 'pi-arrow-left' : 'pi-arrow-right'"
+                   :title="markTitle(markOf(row)!)" />
+                <span class="head">
+                  <span class="name" :class="{ bad: row.tasks.some(t => t && !t.finished) }">{{ row.tasks[0]?.name }}</span>
+                  <ChangeTag v-if="cmp" :days="row.change" hide-same />
                 </span>
-              </div>
-              <div class="tl-track" @mouseenter="hovered = row.id" @mouseleave="hovered = null; tip = null">
-                <template v-if="row.lanes.length > 1">
-                  <div v-for="(l, li) in row.lanes" :key="l.group.id" class="tl-band" :style="{ top: `${7 + li * LANE_H}px` }" />
+                <template v-if="paired">
+                  <template v-for="(team, ti) in row.teams" :key="team.key">
+                    <span class="lane-name" :style="{ top: `${blockTop(ti)}px`, height: `${blockH}px` }">{{ team.name }}</span>
+                    <template v-if="cmp">
+                      <i v-for="(_, si) in team.subs" :key="si" class="tick" :class="si ? 'b' : 'a'"
+                         :style="{ top: `${subTop(ti, si)}px`, height: `${LH}px` }" />
+                    </template>
+                  </template>
                 </template>
-                <div v-if="row.task.start && row.task.end" class="tl-task-span" :class="{ marked: markOf(row.id) }"
-                     :data-tone="markOf(row.id)?.tone"
-                     :style="{ left: `${x(row.task.start)}px`, width: `${xEnd(row.task.end) - x(row.task.start)}px`, borderColor: row.color }"
-                     @mousemove="onTaskMove($event, row)" @click="onTaskClick(row.id)"
-                     @dblclick="zoomToSpan(row.task.start, row.task.end)">
-                  <div v-for="(l, li) in row.lanes" :key="l.group.id" class="tl-lane" :data-group="l.group.id"
-                       :style="{ top: `${4 + li * LANE_H}px` }">
-                    <div v-for="(s, si) in l.segs" :key="si" class="tl-seg"
-                         :style="{ left: `${x(s.from) - x(row.task.start)}px`, width: `${segEnd(s) - x(s.from)}px`, background: row.color }">
-                      {{ segLabel(s, si === 0 && row.lanes.length > 1 ? l.group.name : undefined) }}
+              </div>
+              <div class="tl-track" @mouseenter="hovered = row.id" @mousemove="onTaskMove($event, row)"
+                   @mouseleave="hovered = null; tip = null" @dblclick="zoomToRow(row)">
+                <template v-if="paired">
+                  <template v-for="(team, ti) in row.teams" :key="team.key">
+                    <i v-if="ti" class="tsep" :style="{ top: `${blockTop(ti) - TEAM_GAP / 2}px` }" />
+                    <div v-for="(s, si) in team.subs" :key="si" class="lane" :data-group="s?.groupId"
+                         :class="{ a: cmp && si === 0, b: cmp && si === 1, none: !s }"
+                         :style="{ top: `${subTop(ti, si)}px`, height: `${LH}px` }">
+                      <template v-if="s">
+                        <i v-for="(g, gi) in s.gaps" :key="`g${gi}`" class="wait" :data-gap="gi"
+                           :style="{ left: `${g.left}px`, width: `${g.width}px`, '--c': row.color }" />
+                        <i v-for="(sg, gi) in s.segs" :key="gi" class="seg hit" @click="pick(row.id)"
+                           :style="{ left: `${x(sg.from)}px`, width: `${segEnd(sg) - x(sg.from)}px`, background: row.color, lineHeight: `${LH}px` }">{{ segLabel(sg) }}</i>
+                      </template>
                     </div>
-                    <div v-for="(g, gi) in l.gaps" :key="`g${gi}`" class="tl-gap" :data-gap="gi"
-                         :style="{ left: `${x(dateOfDay(g.fromDay)) - x(row.task.start)}px`, width: `${x(dateOfDay(g.toDay + 1)) - x(dateOfDay(g.fromDay))}px`, '--c': row.color }">
-                      {{ gapText(row, l, g) }}
-                    </div>
-                  </div>
-                </div>
-                <span v-if="row.task.deadline" class="tl-deadline small" :class="{ late: row.task.lateDays }"
-                      :style="{ left: `${xEnd(row.task.deadline)}px` }" @mousemove="tip = taskTip($event, row.task)" />
+                  </template>
+                </template>
+                <template v-else>
+                  <div v-if="spanOf(row.tasks[0]?.start, row.tasks[0]?.end)" class="ghost"
+                       :style="{ left: `${spanOf(row.tasks[0]?.start, row.tasks[0]?.end)!.left}px`, width: `${spanOf(row.tasks[0]?.start, row.tasks[0]?.end)!.width}px` }" />
+                  <div v-if="spanOf(row.tasks[1]?.start, row.tasks[1]?.end)" class="sum hit" @click="pick(row.id)"
+                       :style="{ left: `${spanOf(row.tasks[1]?.start, row.tasks[1]?.end)!.left}px`, width: `${spanOf(row.tasks[1]?.start, row.tasks[1]?.end)!.width}px`,
+                                 top: '10px', height: '10px', background: row.color }" />
+                </template>
+                <span v-for="d in taskDeadlines(row)" :key="d.date" class="diamond small" :class="{ late: d.late, soft: d.soft }"
+                      :style="{ left: `${xEnd(d.date)}px` }" />
               </div>
             </template>
 
-            <!-- Team heading with its load, stacked by task -->
+            <!-- Team heading with its load, stacked by task; in Compare A's chart above B's -->
             <template v-else-if="row.kind === 'team'">
-              <div class="tl-label tl-label-group tl-label-team" @click="toggle(row.id)">
-                <i class="pi" :class="collapsed.has(row.id) && !q ? 'pi-chevron-right' : 'pi-chevron-down'" />
+              <div class="tl-label tl-label-group tl-label-team">
+                <button type="button" class="chev" :aria-label="collapsed.has(row.id) && !q ? 'Expand' : 'Collapse'" @click="toggle(row.id)">
+                  <i class="pi" :class="collapsed.has(row.id) && !q ? 'pi-chevron-right' : 'pi-chevron-down'" />
+                </button>
                 <span class="team-text">
-                  <span class="name">{{ row.load.name }}</span>
-                  <span class="meta">{{ people(row.load.capacity) }} · {{ plural(row.count, 'task') }}</span>
-                  <span v-if="row.busy !== null" class="meta">{{ Math.round(row.busy * 100) }}% busy until all is done</span>
+                  <span class="name">{{ teamName(row.key) }}</span>
+                  <span class="meta">{{ footer.find(f => f.key === row.key)?.size }} · {{ plural(row.count, 'task') }}</span>
+                  <span class="meta">{{ footer.find(f => f.key === row.key)?.busy }} until all is done</span>
                 </span>
-                <span class="y-axis" :style="{ top: `${TEAM_PAD}px`, height: `${TEAM_CH}px` }">
-                  <span class="y-tick cap">{{ formatNumber(row.load.capacity) }}</span>
-                  <span class="y-tick zero">0</span>
-                </span>
+                <template v-for="(c, si) in teamCharts.get(row.key)" :key="si">
+                  <span class="y-axis" :style="{ top: `${chartTop(si)}px`, height: `${TEAM_CH}px` }">
+                    <span v-if="cmp" class="ab" :class="si ? 'ab-b' : 'ab-a'">{{ si ? 'B' : 'A' }}</span>
+                    <span class="y-tick cap">{{ formatNumber(c.cap) }}</span>
+                    <span class="y-tick zero">0</span>
+                  </span>
+                </template>
               </div>
-              <div class="tl-track" @mousemove="onTeamMove($event, row.load)" @mouseleave="tip = null; hovered = null">
-                <svg class="tl-load" :width="width" :height="TEAM_CH" :style="{ top: `${TEAM_PAD}px` }">
-                  <line v-for="(y, i) in teamCharts.get(row.load.groupId)?.grid" :key="`g${i}`" x1="0" :x2="width" :y1="y" :y2="y" class="grid-line" />
-                  <rect v-for="(r, i) in teamCharts.get(row.load.groupId)?.rects" :key="i" class="stack-part"
-                        :class="{ faded: focusId && r.taskId !== focusId }" :data-task="r.taskId"
-                        :x="r.x" :y="r.y" :width="Math.max(0.5, r.w)" :height="r.h" :fill="r.color"
-                        @click.stop="onTaskClick(r.taskId)" />
+              <div class="tl-track" @mousemove="onTeamMove($event, row.key)" @mouseleave="tip = null; hovered = null">
+                <svg v-for="(c, si) in teamCharts.get(row.key)" :key="si" class="tl-load" :width="width" :height="TEAM_CH"
+                     :style="{ top: `${chartTop(si)}px` }">
+                  <line v-for="(y, i) in c.grid" :key="`g${i}`" x1="0" :x2="width" :y1="y" :y2="y" class="grid-line" />
+                  <rect v-for="(r, i) in c.rects" :key="i" class="stack-part hit" :class="{ faded: traced && !traced.has(r.taskId), on: isLit(r.taskId) }"
+                        :data-task="r.taskId" :x="r.x" :y="r.y" :width="Math.max(0.5, r.w)" :height="r.h" :fill="r.color"
+                        @click.stop="pick(r.taskId)" />
                   <line x1="0" :x2="width" y1="0.5" y2="0.5" class="cap-line" />
                   <line x1="0" :x2="width" :y1="TEAM_CH" :y2="TEAM_CH" class="base-line" />
                 </svg>
-                <span class="cap-label" :style="{ left: `${Math.max(4, scrollLeft + 6)}px`, top: '0px' }">
-                  team size: {{ people(row.load.capacity) }}
-                </span>
               </div>
             </template>
 
             <!-- Task, by team -->
             <template v-else>
-              <div class="tl-label tl-label-teamtask" @click="onTaskClick(row.task.taskId)"
-                   @mouseenter="hovered = row.task.taskId" @mouseleave="hovered = null">
+              <div class="tl-label tl-label-teamtask hit" @click="pick(rowTaskId(row))"
+                   @mouseenter="hovered = rowTaskId(row)" @mouseleave="hovered = null">
+                <i v-if="markOf(row)" class="pi dep-mark" :class="markOf(row) === 'before' ? 'pi-arrow-left' : 'pi-arrow-right'"
+                   :title="markTitle(markOf(row)!)" />
                 <span class="dot" :style="{ background: row.color }" />
-                <span class="name">{{ row.task.name }}</span>
-                <span class="meta">{{ projectName(row.task.projectId) }}</span>
+                <span class="name">{{ row.tasks.find(Boolean)?.name }}</span>
+                <span class="meta">{{ projectNameOf(A, row.tasks.find(Boolean)!.projectId) }}</span>
               </div>
-              <div class="tl-track" @mouseenter="hovered = row.task.taskId" @mouseleave="hovered = null; tip = null">
-                <div v-for="(s, si) in row.segs" :key="si" class="tl-seg standalone"
-                     :style="{ left: `${x(s.from)}px`, width: `${segEnd(s) - x(s.from)}px`, background: row.color }"
-                     @mousemove="tip = taskTip($event, row.task, row.group.id)" @click="onTaskClick(row.task.taskId)"
-                     @dblclick="row.task.start && row.task.end && zoomToSpan(row.task.start, row.task.end)">
-                  {{ segLabel(s) }}
+              <div class="tl-track" @mouseenter="hovered = rowTaskId(row)" @mouseleave="hovered = null; tip = null"
+                   @mousemove="cmp ? (tip = null) : row.tasks[0] && (tip = taskTip($event, row.tasks[0], row.subs[0]?.groupId))"
+                   @dblclick="zoomToRow(row)">
+                <div v-for="(s, si) in row.subs" :key="si" class="lane" :class="{ a: cmp && si === 0, b: cmp && si === 1, none: !s }"
+                     :style="cmp ? { top: `${PAD + si * (LH + PAIR_GAP)}px`, height: `${LH}px` } : { top: '7px', height: '20px' }">
+                  <template v-if="s">
+                    <i v-for="(sg, gi) in s.segs" :key="gi" class="seg hit" @click="pick(rowTaskId(row))"
+                       :style="{ left: `${x(sg.from)}px`, width: `${segEnd(sg) - x(sg.from)}px`, background: row.color, lineHeight: cmp ? `${LH}px` : '20px' }">{{ segLabel(sg) }}</i>
+                  </template>
                 </div>
               </div>
             </template>
           </div>
 
-          <svg v-if="arrows.length" class="tl-arrows" :width="width" :height="tops.total" :style="{ left: `${lw}px` }">
-            <defs>
-              <marker id="tl-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-                <path d="M 0 0 L 8 4 L 0 8 z" class="arrow-head" />
-              </marker>
-            </defs>
-            <path v-for="(d, i) in arrows" :key="i" :d="d" class="arrow" marker-end="url(#tl-arrow)" />
+          <svg class="tl-fg" :width="width" :height="tops.total" :style="{ left: `${lw}px` }">
+            <line v-for="(d, i) in deadlineLines" :key="`d${i}`" :x1="d.x" :x2="d.x" :y1="d.top" :y2="d.bottom"
+                  class="deadline-line" :class="{ late: d.late, soft: d.soft }" />
+            <template v-if="hoverDay !== null">
+              <rect v-if="px >= 6" :x="hoverDay * px" y="0" :width="px" :height="tops.total" class="cross" />
+              <line :x1="hoverDay * px + px / 2" :x2="hoverDay * px + px / 2" y1="0" :y2="tops.total" class="cross-line" />
+            </template>
           </svg>
         </div>
 
         <!-- Team load, always in view at the bottom of the project view -->
-        <div v-if="footerH" class="tl-foot" :style="{ height: `${footerH}px` }">
+        <div v-if="footerH" ref="footEl" class="tl-foot" :style="{ height: `${footerH}px` }">
           <div class="tl-foot-head">
             <button class="tl-label tl-foot-toggle" type="button" @click="footerOpen = !footerOpen">
               <i class="pi" :class="footerOpen ? 'pi-chevron-down' : 'pi-chevron-up'" />
               Team load
-              <span class="meta">{{ hoverDate ? formatDate(hoverDate) : 'busy share until all is done' }}</span>
+              <span class="meta">{{ hoverDate ? formatDate(hoverDate) : '' }}</span>
             </button>
           </div>
           <template v-if="footerOpen">
-            <div v-for="f in footer" :key="f.load.groupId" class="tl-foot-row">
+            <div v-for="f in footer" :key="f.key" class="tl-foot-row">
               <div class="tl-label">
-                <span class="name">{{ f.load.name }}</span>
-                <span class="meta">{{ footerReadout(f.load, f.busy) }}</span>
+                <span class="name">{{ f.name }}</span>
+                <span class="meta foot-meta">{{ f.size }}<br>{{ footerReadout(f) }}</span>
               </div>
-              <div class="tl-track" @mousemove="tip = teamTip($event, f.load)" @mouseleave="tip = null">
+              <div class="tl-track" @mousemove="tip = teamTip($event, f.key)" @mouseleave="tip = null">
                 <svg :width="width" :height="FOOT_CH" class="tl-foot-chart">
-                  <path :d="f.area" class="load-area" />
-                  <path :d="f.full" class="load-full" />
+                  <template v-for="(p, si) in f.paths" :key="si">
+                    <template v-if="p">
+                      <path v-if="!cmp || si === 1" :d="p.area" class="load-area" :class="{ b: cmp }" />
+                      <path :d="p.line" class="load-line" :class="cmp ? (si ? 'b' : 'a') : ''" />
+                      <line x1="0" :x2="width" :y1="p.cap" :y2="p.cap" class="cap-line" :class="cmp ? (si ? 'b' : 'a') : ''" />
+                    </template>
+                  </template>
                   <rect v-if="hoverDay !== null" :x="hoverDay * px" y="0" :width="Math.max(1, px)" :height="FOOT_CH" class="cross strong" />
                 </svg>
               </div>
@@ -1220,66 +1444,98 @@ const overviewMarks = computed(() => [
       </div>
     </div>
 
-    <div v-if="!compact" class="tl-legend">
-      <span><i class="lg-bar" /> people working (the number is how many)</span>
-      <span v-if="view === 'project'"><i class="lg-wait" /> waiting or paused: the team is busy elsewhere</span>
-      <span><i class="lg-diamond" /> deadline</span>
-      <span v-if="view === 'project'"><i class="lg-late" /> past the project deadline</span>
-      <span v-if="view === 'team'"><i class="lg-cap" /> team size</span>
-      <span class="tl-spacer" />
-      <span class="tl-keys">Drag to move · scroll on the dates or Ctrl/⌘ + scroll to zoom · ← → + − 0 F · / to search</span>
-    </div>
-
     <div v-if="tip" class="tl-tip" :style="tipStyle">
       <div class="tip-title">
         <span v-if="tip.color" class="dot" :style="{ background: tip.color }" />
         <strong>{{ tip.title }}</strong>
         <span v-if="tip.subtitle" class="tip-sub">{{ tip.subtitle }}</span>
       </div>
-      <table>
+      <table v-if="tip.table" class="ab-table">
+        <tr>
+          <th />
+          <th v-for="s in sides" :key="s.key"><span class="ab" :class="`ab-${s.key}`">{{ s.key.toUpperCase() }}</span></th>
+        </tr>
+        <tr v-for="(r, i) in tip.table" :key="i">
+          <th>{{ r.label }}</th>
+          <td v-for="(c, ci) in r.cells" :key="ci">{{ c }}</td>
+        </tr>
+      </table>
+      <table v-if="tip.lines?.length" :class="{ 'tip-after': tip.table }">
         <tr v-for="(l, i) in tip.lines" :key="i" :class="{ strong: l.strong, bad: l.bad, warn: l.warn }">
-          <th>{{ l.label }}</th>
+          <th><i v-if="l.icon" class="pi tip-icon" :class="l.icon" />{{ l.label }}</th>
           <td>{{ l.text }}</td>
         </tr>
       </table>
-      <div v-if="tip.foot" class="tip-foot">{{ tip.foot }}</div>
+      <div v-if="tip.change !== undefined && tip.change !== null" class="tip-change"><ChangeTag :days="tip.change" long /></div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.tl {
-  border: 1px solid var(--p-content-border-color);
-  border-radius: 12px;
-  background: var(--p-content-background);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
+.tl { display: flex; flex-direction: column; overflow: hidden; }
 .tl.full { position: fixed; inset: 0; z-index: 1000; border-radius: 0; border: none; }
 .tl-toolbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 10px 14px;
+  gap: 8px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--p-content-border-color);
 }
 .tl-toolbar :deep(.p-togglebutton-content) { gap: 6px; }
-.tl-search :deep(.p-inputtext) { width: 15rem; }
-.tl-count { color: var(--p-text-muted-color); font-size: 0.9rem; }
 .tl-spacer { flex: 1; }
+.tl-on { background: var(--p-highlight-background); color: var(--p-highlight-color); border-color: var(--p-primary-color); }
+.tl-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 15rem;
+  height: 2rem;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--p-primary-color);
+  border-radius: var(--p-border-radius-md);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--p-primary-color) 25%, transparent);
+  color: var(--p-text-muted-color);
+}
+.tl-search .pi { font-size: 0.8rem; }
+.tl-search input { flex: 1; min-width: 0; font: inherit; color: var(--p-text-color); background: transparent; border: 0; outline: 0; }
+.tl-nomatch { font-size: 0.75rem; white-space: nowrap; }
+.tl-search-x { display: grid; place-items: center; padding: 4px; color: inherit; background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
+.tl-search-x:hover { color: var(--p-text-color); }
+.tl-check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--p-text-muted-color); cursor: pointer; }
+.tl-keys { margin: 0 2px; }
+
+.tl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 6px 12px;
+  font-size: 0.75rem;
+  color: var(--p-text-muted-color);
+  border-bottom: 1px solid var(--p-content-border-color);
+}
+.tl-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.tl-legend i { display: inline-block; flex: none; }
+.lg-bar { width: 18px; height: 8px; border-radius: 2px; background: var(--p-text-muted-color); }
+.lg-bar.side-a { background: var(--side-a); opacity: 0.5; }
+.lg-bar.side-b { background: var(--side-b); }
+.lg-wait { width: 18px; height: 8px; background: repeating-linear-gradient(135deg, var(--p-text-muted-color) 0 1.5px, transparent 1.5px 4px); }
+.lg-diamond { width: 8px; height: 8px; margin: 0 2px; transform: rotate(45deg); background: var(--p-text-color); }
+.lg-cap { width: 18px; height: 0; border-top: 2px dashed var(--p-text-color); opacity: 0.6; }
+.lg-ghost { width: 18px; height: 10px; border: 1.5px dashed var(--side-a); border-radius: 3px; }
+.lg-sep { width: 1px; height: 14px; background: var(--p-content-border-color); }
 
 .tl-scroll {
   overflow: auto;
-  /* Room for the vertical scrollbar even when it isn't needed, so its coming and going doesn't change the width,
-     refit "All", toggle the horizontal scrollbar and bring it back: a flicker loop. */
+  /* Room for the vertical scrollbar even when it isn't needed, so its coming and going doesn't refit "All". */
   scrollbar-gutter: stable;
-  max-height: 78vh;
+  max-height: 72vh;
   cursor: grab;
   position: relative;
   overscroll-behavior: contain;
   outline: none;
+  font-size: 0.8rem;
 }
 .tl.full .tl-scroll { flex: 1; max-height: none; }
 .tl-scroll:focus-visible { box-shadow: inset 0 0 0 2px var(--p-primary-color); }
@@ -1291,8 +1547,8 @@ const overviewMarks = computed(() => [
   position: sticky;
   top: 0;
   z-index: 6;
-  height: 52px;
-  background: var(--p-content-hover-background);
+  height: 44px;
+  background: var(--p-content-background);
   border-bottom: 1px solid var(--p-content-border-color);
 }
 .tl-corner {
@@ -1303,36 +1559,25 @@ const overviewMarks = computed(() => [
   flex: none;
   display: flex;
   align-items: flex-end;
-  gap: 6px;
-  padding: 0 12px 8px 8px;
-  font-size: 0.9rem;
+  padding: 0 12px 7px;
   font-weight: 600;
   color: var(--p-text-muted-color);
-  background: var(--p-content-hover-background);
+  background: var(--p-content-background);
   border-right: 1px solid var(--p-content-border-color);
   cursor: default;
 }
-.tl-collapse {
-  border: none;
-  background: transparent;
-  color: var(--p-text-muted-color);
-  cursor: pointer;
-  padding: 2px 4px;
-  border-radius: 4px;
-}
-.tl-collapse:hover { color: var(--p-text-color); background: var(--p-content-background); }
 .tl-resize { position: absolute; top: 0; right: -4px; width: 8px; height: 100%; cursor: col-resize; }
 .tl-resize:hover { background: color-mix(in srgb, var(--p-primary-color) 30%, transparent); }
 .tl-axis { position: relative; flex: none; cursor: zoom-in; }
-.tl-band { position: absolute; white-space: nowrap; border-left: 1px solid var(--p-content-border-color); }
-.tl-band.top { top: 0; height: 26px; padding: 4px 0; font-size: 0.95rem; font-weight: 600; }
-.tl-band.top span { position: sticky; left: calc(var(--label-w) + 6px); padding: 0 6px; }
-.tl-band.top.strong { border-left-color: var(--p-text-muted-color); }
-.tl-band.bottom {
-  top: 26px;
-  height: 26px;
-  padding: 4px 5px;
-  font-size: 0.85rem;
+.tl-tick { position: absolute; white-space: nowrap; border-left: 1px solid var(--p-content-border-color); }
+.tl-tick.top { top: 0; height: 22px; padding: 3px 0; font-weight: 600; color: var(--p-text-muted-color); }
+.tl-tick.top span { position: sticky; left: calc(var(--label-w) + 6px); padding: 0 6px; }
+.tl-tick.top.strong { border-left-color: var(--p-text-muted-color); }
+.tl-tick.bottom {
+  top: 22px;
+  height: 22px;
+  padding: 3px 5px;
+  font-size: 0.72rem;
   color: var(--p-text-muted-color);
   border-left-color: color-mix(in srgb, var(--p-content-border-color) 70%, transparent);
   overflow: hidden;
@@ -1342,22 +1587,22 @@ const overviewMarks = computed(() => [
   bottom: 2px;
   padding: 0 7px 0 5px;
   border-radius: 0 8px 8px 0;
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   font-weight: 600;
-  line-height: 16px;
+  line-height: 15px;
   pointer-events: none;
 }
 .tl-flag.start { background: var(--p-primary-color); color: var(--p-primary-contrast-color); }
-.tl-flag.today { top: 3px; bottom: auto; background: var(--p-green-600); color: #fff; }
+.tl-flag.today { top: 3px; bottom: auto; background: var(--today); color: #fff; }
 .tl-pill {
   position: absolute;
-  top: 13px;
+  top: 11px;
   transform: translateX(-50%);
-  padding: 2px 8px;
+  padding: 1px 8px;
   border-radius: 10px;
-  background: var(--p-text-color);
-  color: var(--p-content-background);
-  font-size: 0.85rem;
+  background: var(--p-primary-color);
+  color: var(--p-primary-contrast-color);
+  font-size: 0.75rem;
   font-weight: 600;
   white-space: nowrap;
   pointer-events: none;
@@ -1365,243 +1610,212 @@ const overviewMarks = computed(() => [
 }
 
 .tl-body { position: relative; }
-.tl-bg, .tl-arrows { position: absolute; top: 0; pointer-events: none; }
-.tl-arrows { z-index: 3; }
-.weekend { fill: color-mix(in srgb, var(--p-text-color) 4%, transparent); }
-.month-line { stroke: var(--p-content-border-color); }
+.tl-bg, .tl-fg { position: absolute; top: 0; pointer-events: none; }
+.tl-fg { z-index: 3; overflow: visible; }
+.weekend { fill: color-mix(in srgb, var(--p-text-color) 3%, transparent); }
+.month-line { stroke: color-mix(in srgb, var(--p-content-border-color) 80%, transparent); }
 .start-line { stroke: var(--p-primary-color); stroke-dasharray: 4 3; }
-.today-line { stroke: var(--p-green-600); stroke-width: 2; }
-.deadline-line { stroke: var(--p-text-muted-color); stroke-dasharray: 2 3; stroke-width: 1.5; }
-.deadline-line.late { stroke: var(--p-red-500); }
-.cross { fill: color-mix(in srgb, var(--p-primary-color) 14%, transparent); }
-.cross-line { stroke: var(--p-text-color); stroke-dasharray: 3 3; opacity: 0.35; }
-.cross.strong { fill: color-mix(in srgb, var(--p-text-color) 45%, transparent); }
-.arrow { fill: none; stroke: var(--p-text-color); stroke-width: 1.75; opacity: 0.8; }
-.arrow-head { fill: var(--p-text-color); opacity: 0.8; }
+.today-line { stroke: var(--today); stroke-width: 2; }
+.deadline-line { stroke: color-mix(in srgb, var(--p-text-color) 45%, transparent); stroke-dasharray: 3 3; stroke-width: 1.5; }
+.deadline-line.late { stroke: var(--bad); }
+.deadline-line.soft { opacity: 0.3; }
+.cross { fill: color-mix(in srgb, var(--p-primary-color) 10%, transparent); }
+.cross-line { stroke: var(--p-primary-color); stroke-width: 1.5; opacity: 0.7; }
+.cross.strong { fill: color-mix(in srgb, var(--p-text-color) 40%, transparent); }
 
 .tl-row { display: flex; position: relative; border-bottom: 1px solid color-mix(in srgb, var(--p-content-border-color) 60%, transparent); }
-.tl-row.dim .tl-task-span, .tl-row.dim .tl-gap, .tl-row.dim .tl-seg, .tl-row.dim .tl-label .name { opacity: 0.3; }
-.tl-row.focus .tl-label { background: var(--p-highlight-background); }
-.tl-row.focus .tl-task-span { box-shadow: 0 0 0 2px color-mix(in srgb, var(--p-primary-color) 40%, transparent); }
+.tl-row.band > .tl-label, .tl-row.band > .tl-track { background-color: color-mix(in srgb, var(--p-content-hover-background) 70%, var(--p-content-background)); }
+.tl-row > .tl-label, .tl-row > .tl-track > * { transition: opacity 0.15s; }
+.tl-row.dim > .tl-label { opacity: 0.45; }
+.tl-row.dim > .tl-track > * { opacity: 0.35; }
+.tl-row.focus > .tl-label, .tl-row.focus > .tl-track { background-color: color-mix(in srgb, var(--p-primary-color) 9%, var(--p-content-background)); }
 .tl-label {
   position: sticky;
   left: 0;
-  z-index: 2;
+  z-index: 4;
   width: var(--label-w);
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 0 12px;
-  font-size: 0.875rem;
   background: var(--p-content-background);
   border-right: 1px solid var(--p-content-border-color);
   cursor: default;
   overflow: hidden;
 }
 .tl-label .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tl-label .name.bad { color: var(--p-red-500); }
-.tl-label .meta { color: var(--p-text-muted-color); font-size: 0.8rem; white-space: nowrap; }
-.tl-label .meta.late { color: var(--p-red-500); font-weight: 600; }
-.tl-label-group { cursor: pointer; font-weight: 600; background: var(--p-content-hover-background); }
-.tl-label-group .pi { font-size: 0.8rem; color: var(--p-text-muted-color); }
+.tl-label .name.bad { color: var(--bad); }
+.tl-label .meta { margin-left: auto; color: var(--p-text-muted-color); font-size: 0.72rem; font-weight: 400; white-space: nowrap; }
+.prio-b { color: var(--side-b-ink); }
+.tl-label-group { font-weight: 600; background: var(--p-content-hover-background); }
+.tl-project .tl-track, .tl-team .tl-track { background: color-mix(in srgb, var(--p-content-hover-background) 60%, transparent); }
+.tl-label-group .name { flex: 0 1 auto; cursor: pointer; }
+.chev {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-left: -4px;
+  padding: 0;
+  color: var(--p-text-muted-color);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.chev:hover { color: var(--p-text-color); background: var(--p-content-background); }
+.chev .pi { font-size: 0.7rem; }
 .tl-label-team { align-items: flex-start; padding-top: 12px; }
-.tl-label-team .pi { margin-top: 4px; }
 .team-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.team-text .name { font-size: 0.95rem; }
-.team-text .meta { font-weight: 400; }
-.y-axis { position: absolute; right: 8px; width: 24px; pointer-events: none; }
-.y-tick { position: absolute; right: 0; font-size: 0.75rem; font-weight: 500; color: var(--p-text-muted-color); }
+.team-text .name { font-size: 0.875rem; }
+.team-text .meta { margin-left: 0; }
+.y-axis { position: absolute; right: 8px; width: 40px; pointer-events: none; }
+.y-axis .ab { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); }
+.y-tick { position: absolute; right: 0; font-size: 0.7rem; font-weight: 500; color: var(--p-text-muted-color); }
 .y-tick.cap { top: 0; transform: translateY(-50%); }
 .y-tick.zero { bottom: 0; transform: translateY(50%); }
-.tl-project .tl-track, .tl-team .tl-track { background: color-mix(in srgb, var(--p-content-hover-background) 50%, transparent); }
-.tl-label-task { padding-left: 34px; cursor: pointer; align-items: stretch; }
-.tl-label-task .name { align-self: center; }
-.tl-label-task .tl-badge { align-self: center; }
-.tl-badge {
-  flex: none;
-  padding: 0 7px;
-  border-radius: 9px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 18px;
-  white-space: nowrap;
-  background: var(--tone-bg);
-  color: var(--tone);
-}
-[data-tone] { --tone: var(--p-amber-700); --tone-bg: color-mix(in srgb, var(--p-amber-400) 25%, transparent); }
-[data-tone='better'] { --tone: var(--p-green-700); --tone-bg: color-mix(in srgb, var(--p-green-500) 18%, transparent); }
-[data-tone='worse'] { --tone: var(--p-red-600); --tone-bg: color-mix(in srgb, var(--p-red-500) 15%, transparent); }
-[data-tone='new'] { --tone: var(--p-primary-color); --tone-bg: color-mix(in srgb, var(--p-primary-color) 15%, transparent); }
-[data-tone='gone'] { --tone: var(--p-text-muted-color); --tone-bg: color-mix(in srgb, var(--p-text-muted-color) 15%, transparent); }
-:global(.app-dark) [data-tone] { --tone: var(--p-amber-300); }
-:global(.app-dark) [data-tone='better'] { --tone: var(--p-green-400); }
-:global(.app-dark) [data-tone='worse'] { --tone: var(--p-red-400); }
-.tl-task-span.marked, .tl-span.marked { outline: 2px solid var(--tone); outline-offset: 2px; }
-.tl-label-task .lanes { display: flex; flex-direction: column; padding-top: 6px; }
-.lane-name { height: 24px; line-height: 22px; font-size: 0.75rem; color: var(--p-text-muted-color); text-align: right; white-space: nowrap; }
-.lane-name.none { opacity: 0.4; }
-/* A faint line per team across the whole row, so each team's bars can be followed back to its name. */
-.tl-band {
+
+.tl-label-task { align-items: flex-start; padding: 7px 12px 0 30px; cursor: pointer; }
+.tl-label-task .head { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; padding-right: var(--team-w); }
+.lane-name {
   position: absolute;
-  left: 0;
-  right: 0;
-  height: 21px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--p-text-color) 3.5%, transparent);
-  pointer-events: none;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  max-width: calc(var(--team-w) - 8px);
+  overflow: hidden;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--p-text-muted-color);
 }
-.tl-label-teamtask { padding-left: 34px; cursor: pointer; }
+.tick { position: absolute; right: 4px; width: 3px; border-radius: 2px; }
+.tick.a { background: var(--side-a); }
+.tick.b { background: var(--side-b); }
+.tl-label-teamtask { padding-left: 30px; cursor: pointer; }
 .tl-label-teamtask .meta { max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
-.dot { width: 11px; height: 11px; border-radius: 50%; flex: none; }
+.dep-mark { position: absolute; left: 12px; top: 10px; font-size: 0.65rem; color: var(--p-primary-color); }
+.tl-label-teamtask .dep-mark { top: 50%; transform: translateY(-50%); }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 
 .tl-track { position: relative; flex: 1; }
-.tl-span { position: absolute; top: 14px; height: 12px; border-radius: 6px; opacity: 0.6; cursor: zoom-in; }
-.tl-overrun {
+.lane { position: absolute; left: 0; right: 0; }
+.lane.b { background: color-mix(in srgb, var(--side-b) 9%, transparent); }
+.lane.none { background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--p-text-muted-color) 25%, transparent) 0 3px, transparent 3px 7px) center / 100% 1px no-repeat; }
+.seg {
   position: absolute;
-  top: 12px;
-  height: 16px;
-  border-radius: 0 6px 6px 0;
-  background: repeating-linear-gradient(135deg, var(--p-red-500) 0 4px, color-mix(in srgb, var(--p-red-500) 45%, transparent) 4px 8px);
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  font-style: normal;
+  text-align: center;
+  overflow: hidden;
+  cursor: pointer;
 }
-.tl-span-label { position: absolute; top: 11px; font-size: 0.85rem; color: var(--p-text-muted-color); white-space: nowrap; pointer-events: none; }
-.tl-task-span {
+.lane.a .seg { opacity: 0.45; }
+.wait {
   position: absolute;
   top: 2px;
   bottom: 2px;
-  border-radius: 6px;
-  border: 1px solid;
-  border-left-width: 4px;
-  background: color-mix(in srgb, var(--p-text-color) 4%, transparent);
-  cursor: pointer;
+  border-radius: 2px;
+  background: repeating-linear-gradient(135deg, var(--c) 0 1.5px, transparent 1.5px 4px);
+  opacity: 0.55;
 }
-.tl-lane { position: absolute; left: 0; right: 0; height: 21px; }
-.tl-gap {
+.lane.a .wait { opacity: 0.3; }
+.tsep { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dotted var(--p-content-border-color); }
+.sum { position: absolute; border-radius: 3px; cursor: pointer; }
+.sum.soft { opacity: 0.45; }
+.ghost { position: absolute; top: 6px; height: 18px; border: 1.5px dashed var(--side-a); border-radius: 4px; }
+/* A project's span: a thin line with end caps, so it doesn't read as one more task bar. `top` is its centre line. */
+.sum.span { height: 3px; margin-top: -1.5px; border-radius: 0; }
+.sum.span::before, .sum.span::after { content: ''; position: absolute; top: -3px; width: 2px; height: 9px; background: inherit; }
+.sum.span::before { left: 0; }
+.sum.span::after { right: 0; }
+.ghost.span { top: 15px; height: 0; border-width: 2px 0 0; border-radius: 0; }
+.done { position: absolute; top: 9px; font-size: 0.72rem; color: var(--p-text-muted-color); white-space: nowrap; pointer-events: none; }
+.diamond {
   position: absolute;
-  top: 3px;
-  height: 15px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  white-space: nowrap;
-  font-size: 0.75rem;
-  color: var(--p-text-muted-color);
-  border-top: 1.5px dashed color-mix(in srgb, var(--c) 70%, transparent);
-  border-bottom: 1.5px dashed color-mix(in srgb, var(--c) 70%, transparent);
-  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 22%, transparent) 0 4px, transparent 4px 8px);
-  cursor: help;
-}
-.tl-seg {
-  position: absolute;
-  top: 0;
-  height: 21px;
-  border-radius: 4px;
-  color: #fff;
-  font-size: 0.8rem;
-  font-weight: 500;
-  line-height: 21px;
-  padding: 0 6px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-shadow: 0 0 2px rgb(0 0 0 / 0.4);
-  box-shadow: inset -1px 0 0 rgb(255 255 255 / 0.4);
-}
-.tl-seg.standalone { top: 5px; height: 24px; line-height: 24px; cursor: pointer; }
-.tl-deadline {
-  position: absolute;
-  top: 13px;
-  width: 14px;
-  height: 14px;
-  margin-left: -7px;
-  transform: rotate(45deg);
+  top: 11px;
+  width: 10px;
+  height: 10px;
+  transform: translateX(-5px) rotate(45deg);
   background: var(--p-text-color);
-  border: 2px solid var(--p-content-background);
   z-index: 1;
 }
-.tl-deadline.small { top: 1px; width: 12px; height: 12px; margin-left: -6px; }
-.tl-deadline.late { background: var(--p-red-500); }
+.diamond.small { top: 3px; width: 8px; height: 8px; transform: translateX(-4px) rotate(45deg); }
+.diamond.late { background: var(--bad); }
+.diamond.soft { opacity: 0.3; }
 .tl-load { position: absolute; left: 0; overflow: visible; }
 .stack-part { stroke: var(--p-content-background); stroke-width: 0.75; cursor: pointer; transition: opacity 0.12s; }
-.stack-part:hover { filter: brightness(1.12); }
-.stack-part.faded { opacity: 0.25; }
+.stack-part.on { stroke: var(--p-text-color); stroke-width: 1; }
+.stack-part.faded { opacity: 0.35; }
 .grid-line { stroke: color-mix(in srgb, var(--p-content-border-color) 70%, transparent); }
-.cap-line { stroke: var(--p-text-color); stroke-dasharray: 5 3; opacity: 0.6; }
+.cap-line { stroke: var(--p-text-muted-color); stroke-dasharray: 2 3; }
+.cap-line.b { stroke: var(--side-b); }
 .base-line { stroke: var(--p-content-border-color); }
-.cap-label { position: absolute; font-size: 0.8rem; color: var(--p-text-muted-color); pointer-events: none; white-space: nowrap; }
 
 .tl-foot {
   position: sticky;
   bottom: 0;
   z-index: 6;
   background: var(--p-content-background);
-  border-top: 2px solid var(--p-content-border-color);
-  box-shadow: 0 -4px 12px rgb(0 0 0 / 0.06);
+  border-top: 1px solid var(--p-content-border-color);
+  box-shadow: 0 -4px 12px rgb(0 0 0 / 0.05);
 }
-.tl-foot-head { display: flex; height: 30px; background: var(--p-content-hover-background); }
+.tl-foot-head { display: flex; height: 30px; }
 .tl-foot-toggle {
   height: 30px;
   white-space: nowrap;
   border: none;
+  border-right: 1px solid var(--p-content-border-color);
   font: inherit;
   font-weight: 600;
   color: var(--p-text-color);
-  background: var(--p-content-hover-background);
   cursor: pointer;
   text-align: left;
 }
-.tl-foot-toggle .pi { font-size: 0.8rem; color: var(--p-text-muted-color); }
-.tl-foot-toggle .meta { margin-left: auto; font-weight: 400; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tl-foot-row { display: flex; height: 32px; border-top: 1px solid color-mix(in srgb, var(--p-content-border-color) 60%, transparent); }
-.tl-foot-chart { position: absolute; top: 5px; left: 0; }
-.load-area { fill: color-mix(in srgb, var(--p-primary-color) 35%, transparent); }
-.load-full { fill: color-mix(in srgb, var(--p-primary-color) 80%, transparent); }
-
-.tl-legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 18px;
-  padding: 8px 14px;
-  border-top: 1px solid var(--p-content-border-color);
-  font-size: 0.85rem;
-  color: var(--p-text-muted-color);
-}
-.tl-legend > span { display: inline-flex; align-items: center; gap: 6px; }
-.tl-legend i { display: inline-block; flex: none; }
-.lg-bar { width: 22px; height: 12px; border-radius: 3px; background: var(--p-primary-color); }
-.lg-wait {
-  width: 22px;
-  height: 12px;
-  border-radius: 3px;
-  border: 1.5px dashed var(--p-text-muted-color);
-  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--p-text-muted-color) 30%, transparent) 0 3px, transparent 3px 6px);
-}
-.lg-diamond { width: 10px; height: 10px; transform: rotate(45deg); background: var(--p-text-color); }
-.lg-late { width: 22px; height: 12px; border-radius: 3px; background: repeating-linear-gradient(135deg, var(--p-red-500) 0 3px, color-mix(in srgb, var(--p-red-500) 45%, transparent) 3px 6px); }
-.lg-cap { width: 22px; height: 0; border-top: 2px dashed var(--p-text-color); opacity: 0.6; }
-.tl-keys { font-size: 0.8rem; }
+.tl-foot-toggle .pi { font-size: 0.7rem; color: var(--p-text-muted-color); }
+.tl-foot-row { display: flex; height: 44px; border-top: 1px solid color-mix(in srgb, var(--p-content-border-color) 60%, transparent); }
+.tl-foot-row .tl-label { align-items: flex-start; padding-top: 6px; }
+.tl-foot-row .name { font-weight: 600; }
+.foot-meta { text-align: right; line-height: 1.35; }
+.tl-foot-chart { position: absolute; top: 6px; left: 0; }
+.load-area { fill: color-mix(in srgb, var(--p-primary-color) 25%, transparent); }
+.load-area.b { fill: color-mix(in srgb, var(--side-b) 28%, transparent); }
+.load-line { fill: none; stroke: var(--p-primary-color); stroke-width: 1.25; }
+.load-line.a { stroke: var(--side-a); stroke-dasharray: 3 2; }
+.load-line.b { stroke: var(--side-b); }
 
 .tl-tip {
   position: fixed;
   z-index: 1100;
   max-width: 400px;
-  padding: 12px 14px;
-  border-radius: 10px;
+  min-width: 210px;
+  padding: 8px 10px;
+  border-radius: var(--p-border-radius-md);
   background: var(--p-content-background);
   color: var(--p-text-color);
   border: 1px solid var(--p-content-border-color);
-  box-shadow: 0 10px 28px rgb(0 0 0 / 0.2);
+  box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
   pointer-events: none;
-  font-size: 0.9rem;
+  font-size: 0.78rem;
+  line-height: 1.45;
 }
-.tip-title { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; font-size: 1rem; }
-.tip-sub { color: var(--p-text-muted-color); font-size: 0.9rem; }
+.tip-title { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; flex-wrap: wrap; font-size: 0.85rem; }
+.tip-sub { color: var(--p-text-muted-color); font-size: 0.78rem; }
 .tl-tip table { border-collapse: collapse; }
-.tl-tip th { text-align: left; vertical-align: top; padding: 3px 12px 3px 0; color: var(--p-text-muted-color); font-weight: 500; white-space: nowrap; }
-.tl-tip td { padding: 3px 0; }
+.tl-tip th { text-align: left; vertical-align: top; padding: 2px 10px 2px 0; color: var(--p-text-muted-color); font-weight: 400; white-space: nowrap; }
+.tl-tip td { padding: 2px 10px 2px 0; }
+.ab-table td { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tl-tip tr.strong th, .tl-tip tr.strong td { color: var(--p-text-color); font-weight: 600; }
-.tl-tip tr.bad td { color: var(--p-red-500); }
-.tl-tip tr.warn td { color: var(--p-orange-600); }
-.tip-foot { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--p-content-border-color); color: var(--p-text-muted-color); font-size: 0.8rem; }
+.tl-tip tr.bad td { color: var(--bad); }
+.tl-tip tr.warn td { color: var(--warn); }
+.tip-change { margin-top: 6px; }
+.tip-after { margin-top: 4px; }
+.tip-icon { margin-right: 5px; font-size: 0.65rem; color: var(--p-primary-color); }
 </style>

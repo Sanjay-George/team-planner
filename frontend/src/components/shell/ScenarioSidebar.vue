@@ -166,8 +166,8 @@ function nextMode() {
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  background: var(--p-primary-color);
-  color: var(--p-primary-contrast-color);
+  background: var(--accent);
+  color: var(--accent-fg);
 }
 .actions { padding: 0 8px 16px; }
 .actions :deep(.p-button) { width: 100%; }

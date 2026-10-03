@@ -26,6 +26,8 @@ const props = defineProps<{
   hint?: (row: GridRow, col: GridColumn) => string | undefined
   /** Marks a cell that differs from a baseline (a scenario from its plan); the text is shown on hover. */
   changed?: (row: GridRow, col: GridColumn) => string | undefined
+  /** In a changed cell, the value it had before, shown crossed out in front of the new one. */
+  base?: (row: GridRow, col: GridColumn) => string | undefined
   /** Clipboard text for 'custom' columns. */
   copyText?: (row: GridRow, col: GridColumn) => string
   /** Creates a row from a 'new' row with the typed name; returns the new row id. */
@@ -123,6 +125,8 @@ function cellClass(row: GridRow, ci: number) {
     'dg-has-grip': ci === 0 && !!props.move,
   }
 }
+
+const wasOf = (row: GridRow, col: GridColumn) => (row.kind === 'data' ? props.base?.(row, col) : undefined)
 
 function tipOf(row: GridRow, col: GridColumn) {
   const parts = [props.changed?.(row, col), props.hint?.(row, col)].filter(Boolean)
@@ -659,6 +663,9 @@ function isEditing(row: GridRow, col: GridColumn) {
 
 defineExpose<GridApi>({
   focus: focusRoot,
+  setAllCollapsed(on: boolean) {
+    collapsed.value = new Set(on ? props.rows.filter(r => r.kind === 'section').map(r => r.id) : [])
+  },
   focusCell(rowId: string, colKey: string) {
     const row = props.rows.find(r => r.id === rowId)
     if (row?.section && collapsed.value.has(row.section)) toggleSection(row.section)
@@ -739,9 +746,14 @@ defineExpose<GridApi>({
               <span v-else-if="c.type === 'color'" class="dg-color">
                 <span class="dg-swatch" :style="{ background: (get(row, c) as string) || 'transparent' }" />
               </span>
-              <span v-else-if="c.type === 'select'" class="dg-select">{{ display(row, c) }}<i class="pi pi-chevron-down" /></span>
-              <span v-else-if="c.empty && !display(row, c)" class="dg-text dg-empty">{{ c.empty }}</span>
-              <span v-else class="dg-text">{{ display(row, c) }}</span>
+              <span v-else-if="c.type === 'select'" class="dg-select">
+                <span><s v-if="wasOf(row, c) !== undefined" class="dg-was">{{ wasOf(row, c) }}</s>{{ display(row, c) }}</span>
+                <i v-if="!isReadonly(row, c, ci)" class="pi pi-chevron-down" />
+              </span>
+              <span v-else-if="c.empty && !display(row, c)" class="dg-text dg-empty">
+                <s v-if="wasOf(row, c) !== undefined" class="dg-was">{{ wasOf(row, c) }}</s>{{ c.empty }}
+              </span>
+              <span v-else class="dg-text"><s v-if="wasOf(row, c) !== undefined" class="dg-was">{{ wasOf(row, c) }}</s>{{ display(row, c) }}</span>
             </td>
             <td v-if="hasRowMenu" class="dg-actions">
               <button v-if="row.kind === 'data'" class="dg-row-menu" tabindex="-1" title="Move or remove"
@@ -772,6 +784,7 @@ defineExpose<GridApi>({
   background: var(--p-content-background);
   outline: none;
   position: relative;
+  --dg-row: 34px;
 }
 table {
   border-collapse: separate;
@@ -781,7 +794,7 @@ table {
   width: max-content;
 }
 th, td {
-  height: 38px;
+  height: var(--dg-row);
   padding: 0 10px;
   border-right: 1px solid var(--p-content-border-color);
   border-bottom: 1px solid var(--p-content-border-color);
@@ -789,7 +802,8 @@ th, td {
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: left;
-  font-size: 0.95rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
 }
 th:last-child, td:last-child { border-right: none; }
 thead th {
@@ -798,14 +812,14 @@ thead th {
   z-index: 2;
   background: var(--p-content-hover-background);
   color: var(--p-text-muted-color);
-  font-weight: 600;
-  font-size: 0.875rem;
+  font-weight: 500;
+  font-size: 0.8rem;
   user-select: none;
 }
-thead tr:nth-child(2) th { top: 38px; }
-th.dg-group { text-align: center; color: var(--p-text-color); }
+thead tr:nth-child(2) th { top: var(--dg-row); }
+th.dg-group { text-align: center; color: var(--p-text-color); font-weight: 600; }
 th.dg-sub { font-weight: 500; }
-.dg-help { font-size: 0.85rem; margin-left: 4px; opacity: 0.7; cursor: help; }
+.dg-help { font-size: 0.75rem; margin-left: 4px; opacity: 0.7; cursor: help; }
 .dg-num { text-align: right; }
 td { position: relative; cursor: cell; user-select: none; }
 td.dg-sticky, th.dg-sticky { position: sticky; left: 0; z-index: 1; background: var(--p-content-background); }
@@ -814,18 +828,10 @@ td.dg-readonly { background: color-mix(in srgb, var(--p-content-hover-background
 td.dg-selected { background: color-mix(in srgb, var(--p-primary-color) 12%, var(--p-content-background)); }
 td.dg-active { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--p-primary-color) 45%, transparent); }
 .dg:focus-within td.dg-active { box-shadow: inset 0 0 0 2px var(--p-primary-color); }
-td.dg-changed { background: color-mix(in srgb, var(--p-amber-400) 22%, var(--p-content-background)); }
-td.dg-changed::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  border-style: solid;
-  border-width: 7px 7px 0 0;
-  border-color: var(--p-amber-500) transparent transparent transparent;
-}
-td.dg-selected.dg-changed { background: color-mix(in srgb, var(--p-primary-color) 14%, color-mix(in srgb, var(--p-amber-400) 22%, var(--p-content-background))); }
-td.dg-error { box-shadow: inset 0 0 0 1px var(--p-red-400); background: color-mix(in srgb, var(--p-red-500) 8%, var(--p-content-background)); }
+td.dg-changed { font-weight: 650; color: var(--p-text-color); background: var(--side-b-soft); box-shadow: inset 0 0 0 1px var(--side-b); }
+td.dg-selected.dg-changed { background: color-mix(in srgb, var(--p-primary-color) 14%, var(--side-b-soft)); }
+.dg-was { margin-right: 6px; font-size: 0.72rem; font-weight: 400; color: var(--side-b-ink); }
+td.dg-error { box-shadow: inset 0 0 0 1px var(--bad); background: color-mix(in srgb, var(--bad) 8%, var(--p-content-background)); }
 td.dg-error::after {
   content: '';
   position: absolute;
@@ -833,9 +839,9 @@ td.dg-error::after {
   right: 0;
   border-style: solid;
   border-width: 0 7px 7px 0;
-  border-color: transparent var(--p-red-500) transparent transparent;
+  border-color: transparent var(--bad) transparent transparent;
 }
-td.dg-active.dg-error { box-shadow: inset 0 0 0 2px var(--p-red-500); }
+td.dg-active.dg-error { box-shadow: inset 0 0 0 2px var(--bad); }
 .dg-editor {
   position: absolute;
   inset: 0;
@@ -851,7 +857,7 @@ td.dg-active.dg-error { box-shadow: inset 0 0 0 2px var(--p-red-500); }
   text-align: inherit;
 }
 .dg-editor[type='color'] { padding: 4px; }
-.dg-editor-invalid { outline-color: var(--p-red-500); animation: dg-shake 0.2s; }
+.dg-editor-invalid { outline-color: var(--bad); animation: dg-shake 0.2s; }
 @keyframes dg-shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 .dg-section-row td {
   overflow: visible; /* overflow: hidden would stop the label from sticking while scrolling sideways */
@@ -879,7 +885,7 @@ td.dg-active.dg-error { box-shadow: inset 0 0 0 2px var(--p-red-500); }
   color: var(--p-text-muted-color);
   cursor: pointer;
   width: 100%;
-  height: 37px;
+  height: calc(var(--dg-row) - 1px);
   opacity: 0;
 }
 tr:hover .dg-row-menu, td.dg-actions:focus-within .dg-row-menu { opacity: 1; }

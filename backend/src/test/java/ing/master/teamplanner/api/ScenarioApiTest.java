@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashMap;
@@ -132,6 +133,126 @@ class ScenarioApiTest {
 
         given().delete("/api/scenarios/" + id).then().statusCode(204);
         given().get("/api/scenarios/" + again).then().statusCode(404);
+    }
+
+    @Test
+    void alternativeKeepsItsOwnPrioritiesAndDeadlines() {
+        JsonPath src = sample();
+        String id = src.getString("id");
+        JsonPath alt = given().post("/api/scenarios/" + id + "/alternative").then().statusCode(200).extract().jsonPath();
+        String altId = alt.getString("id");
+
+        // B raises the last project's priority, moves dates and sets a task deadline.
+        Map<String, Object> b = alt.getMap("");
+        List<Map<String, Object>> bProjects = (List<Map<String, Object>>) b.get("projects");
+        bProjects.get(3).put("priority", 1);
+        bProjects.get(1).put("deadline", "2027-06-30");
+        bProjects.get(0).put("earliestStart", "2026-11-02");
+        ((List<Map<String, Object>>) b.get("tasks")).get(1).put("deadline", "2027-05-31");
+        given().contentType(ContentType.JSON).body(b).put("/api/scenarios/" + altId).then().statusCode(200);
+
+        // A saves a change of its own, and adds a project: B keeps its values and gets the new project with A's.
+        Map<String, Object> a = src.getMap("");
+        ((List<Map<String, Object>>) a.get("tasks")).get(0).put("name", "Changed in A");
+        String added = "00000000-0000-4000-8000-0000000000a1";
+        ((List<Object>) a.get("projects")).add(new HashMap<>(Map.of("id", added, "key", added, "name", "Added in A",
+                "priority", 4, "deadline", "2027-09-30", "color", "#0891b2")));
+        given().contentType(ContentType.JSON).body(a).put("/api/scenarios/" + id).then().statusCode(200);
+
+        JsonPath synced = given().get("/api/scenarios/" + id + "/alternative").then().statusCode(200).extract().jsonPath();
+        assertEquals(1, synced.getInt("projects[3].priority"));
+        assertEquals("2027-06-30", synced.getString("projects[1].deadline"));
+        assertEquals("2026-11-02", synced.getString("projects[0].earliestStart"));
+        assertEquals("2027-05-31", synced.getString("tasks[1].deadline"));
+        assertEquals("Changed in A", synced.getString("tasks[0].name"));
+        assertEquals(4, synced.getInt("projects.find { it.key == '" + added + "' }.priority"));
+        assertEquals("2027-09-30", synced.getString("projects.find { it.key == '" + added + "' }.deadline"));
+
+        // A project removed from A leaves B too.
+        JsonPath current = given().get("/api/scenarios/" + id).then().statusCode(200).extract().jsonPath();
+        Map<String, Object> again = current.getMap("");
+        ((List<Map<String, Object>>) again.get("projects")).removeIf(p -> p.get("key").equals(added));
+        given().contentType(ContentType.JSON).body(again).put("/api/scenarios/" + id).then().statusCode(200);
+        assertFalse(given().get("/api/scenarios/" + id + "/alternative").then().statusCode(200).extract()
+                .jsonPath().getList("projects.key").contains(added));
+
+        // Resetting B copies A's project fields and task deadlines again.
+        JsonPath reset = given().post("/api/scenarios/" + id + "/alternative").then().statusCode(200).extract().jsonPath();
+        JsonPath base = given().get("/api/scenarios/" + id).then().statusCode(200).extract().jsonPath();
+        for (String field : List.of("projects.priority", "projects.deadline", "projects.earliestStart", "tasks.deadline")) {
+            assertEquals(base.getList(field), reset.getList(field), field);
+        }
+    }
+
+    @Test
+    void listShowsEachPlansLatestResult() throws InterruptedException {
+        JsonPath src = sample();
+        String id = src.getString("id");
+        String find = "find { it.id == '" + id + "' }";
+        JsonPath listed = given().get("/api/scenarios").then().statusCode(200).extract().jsonPath();
+        assertEquals(3, listed.getInt(find + ".teamCount"));
+        assertNull(listed.get(find + ".latest"));
+
+        JsonPath run = solved(id, null);
+        listed = given().get("/api/scenarios").then().statusCode(200).extract().jsonPath();
+        assertEquals("DONE", listed.getString(find + ".latest.status"));
+        assertFalse(listed.getBoolean(find + ".latest.stale"));
+        assertEquals(run.getString("result.endDate"), listed.getString(find + ".latest.endDate"));
+        assertEquals(src.getList("projects.key"), listed.getList(find + ".latest.projects.key"));
+        assertEquals(src.getList("projects.color"), listed.getList(find + ".latest.projects.color"));
+        int dated = (int) src.getList("projects.deadline").stream().filter(Objects::nonNull).count()
+                + (int) src.getList("tasks.deadline").stream().filter(Objects::nonNull).count();
+        assertEquals(dated, listed.getInt(find + ".latest.deadlinesTotal"));
+        assertNull(listed.get(find + ".alternativeEndDate"));
+
+        // B's finish date shows once B is planned; a save of A makes A's plan out of date.
+        String altId = given().post("/api/scenarios/" + id + "/alternative").then().statusCode(200).extract().path("id");
+        JsonPath altRun = solved(altId, run.getString("run.id"));
+        given().contentType(ContentType.JSON).body(src.getMap("")).put("/api/scenarios/" + id).then().statusCode(200);
+        listed = given().get("/api/scenarios").then().statusCode(200).extract().jsonPath();
+        assertEquals(altRun.getString("result.endDate"), listed.getString(find + ".alternativeEndDate"));
+        assertTrue(listed.getBoolean(find + ".latest.stale"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void alternativeCopiesToANewPlanWithItsPlan() throws InterruptedException {
+        JsonPath src = sample();
+        String id = src.getString("id");
+        JsonPath alt = given().post("/api/scenarios/" + id + "/alternative").then().statusCode(200).extract().jsonPath();
+        String altId = alt.getString("id");
+        Map<String, Object> b = alt.getMap("");
+        ((List<Map<String, Object>>) b.get("projects")).get(3).put("priority", 1);
+        given().contentType(ContentType.JSON).body(b).put("/api/scenarios/" + altId).then().statusCode(200);
+        JsonPath altRun = solved(altId, null);
+
+        // The copy is a plan of its own: B's values, new ids, the same keys, and B's plan with the copy's ids.
+        JsonPath copy = given().contentType(ContentType.JSON).body("{}").post("/api/scenarios/" + id + "/alternative/copy").then().statusCode(200).extract().jsonPath();
+        String copyId = copy.getString("id");
+        assertEquals(src.getString("name") + " (B)", copy.getString("name"));
+        assertEquals(id, copy.getString("parentId"));
+        assertEquals(1, copy.getInt("projects[3].priority"));
+        assertEquals(alt.getList("tasks.key"), copy.getList("tasks.key"));
+        assertFalse(copy.getList("tasks.id").stream().anyMatch(alt.getList("tasks.id")::contains));
+        JsonPath runs = given().get("/api/scenarios/" + copyId + "/runs").then().statusCode(200).extract().jsonPath();
+        assertEquals(List.of("DONE"), runs.getList("status"));
+        assertFalse(runs.getBoolean("[0].stale"));
+        JsonPath run = given().get("/api/runs/" + runs.getString("[0].id")).then().statusCode(200).extract().jsonPath();
+        assertEquals(altRun.getString("result.endDate"), run.getString("result.endDate"));
+        assertEquals(copy.getList("tasks.id"), run.getList("result.tasks.taskId"));
+        assertEquals(copy.getList("groups.id"), run.getList("result.groups.groupId"));
+
+        // The original and its alternative stay; the copy has no alternative and isn't one.
+        given().get("/api/scenarios/" + altId).then().statusCode(200);
+        given().get("/api/scenarios/" + copyId + "/alternative").then().statusCode(404);
+        List<String> listed = given().get("/api/scenarios").then().statusCode(200).extract().jsonPath().getList("id");
+        assertTrue(listed.contains(id) && listed.contains(copyId));
+
+        // A plan made before B's last change doesn't come along.
+        given().contentType(ContentType.JSON).body(given().get("/api/scenarios/" + altId).then().extract().jsonPath()
+                .getMap("")).put("/api/scenarios/" + altId).then().statusCode(200);
+        String second = given().contentType(ContentType.JSON).body("{}").post("/api/scenarios/" + id + "/alternative/copy").then().statusCode(200).extract().path("id");
+        assertEquals(List.of(), given().get("/api/scenarios/" + second + "/runs").then().extract().jsonPath().getList("id"));
     }
 
     @Test

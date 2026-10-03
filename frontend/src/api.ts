@@ -17,9 +17,21 @@ export interface ScenarioDoc {
   version: number; updatedAt: string
   groups: Group[]; projects: Project[]; tasks: Task[]
 }
+export interface LatestProject {
+  key: string; name: string; color: string | null; priority: number
+  start: string | null; finish: string | null; deadline: string | null; lateDays: number | null
+}
+/** The headline of a plan's latest finished run; {@code status} is the newest run's. */
+export interface LatestRun {
+  status: RunSummary['status']; stale: boolean; endDate: string | null
+  deadlinesMet: number; deadlinesTotal: number; projects: LatestProject[]
+}
 export interface ScenarioSummary {
   id: string; name: string; startDate: string; parentId: string | null
-  updatedAt: string; projectCount: number; taskCount: number
+  updatedAt: string; projectCount: number; taskCount: number; teamCount: number
+  latest: LatestRun | null
+  /** When everything is done in B's latest plan, or null. */
+  alternativeEndDate: string | null
 }
 export interface RunSummary {
   id: string; scenarioId: string; status: 'SOLVING' | 'DONE' | 'FAILED'; score: string | null
@@ -93,6 +105,8 @@ export const api = {
   },
   /** A fresh copy of the scenario as its alternative, replacing the old one. */
   createAlternative: (id: string) => call<ScenarioDoc>('POST', `/scenarios/${id}/alternative`),
+  /** A new plan with the alternative's inputs, and its latest plan when that is up to date. */
+  copyAlternative: (id: string) => call<ScenarioDoc>('POST', `/scenarios/${id}/alternative/copy`, {}),
   getRun: (runId: string) => call<RunDetail>('GET', `/runs/${runId}`),
   stopRun: (runId: string) => call<void>('DELETE', `/runs/${runId}`),
 }

@@ -1,27 +1,35 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import Button from 'primevue/button'
+import Checkbox from 'primevue/checkbox'
+import DatePicker from 'primevue/datepicker'
+import InputNumber from 'primevue/inputnumber'
 import Listbox from 'primevue/listbox'
 import type { MenuItem } from 'primevue/menuitem'
-import Message from 'primevue/message'
 import Popover from 'primevue/popover'
 import { useToast } from 'primevue/usetoast'
-import { uuid, type Group, type ScenarioDoc, type Task } from '../api'
+import { uuid, type Group, type Task } from '../api'
 import { baseline, demandIn } from '../lib/alternative'
-import { formatNumber, PROJECT_COLORS } from '../lib/format'
-import { taskDays, DEFAULT_PARALLEL_PCT } from '../lib/people'
+import { formatDate, formatNumber, PROJECT_COLORS } from '../lib/format'
+import { taskDays, DEFAULT_PARALLEL_PCT, PARALLEL_HELP } from '../lib/people'
 import { daysCol, dependentsOf, issueKey, PARALLEL_COL, peopleCol, type Issue, type Table } from '../lib/validate'
 import { useAlternative, useScenario } from '../store'
 import DataGrid from './grid/DataGrid.vue'
 import type { GridApi, GridColumn, GridRow, MoveTarget } from './grid/types'
 
 /**
- * {@code plan}: edit that plan's scenario instead. Only its teams and their work on each task (person-days, max people)
- * can change; projects and tasks are the plan's, and cells that differ from the plan are marked.
+ * The Input step. {@code base}: the plan, all editable. {@code b}: its alternative B, where only teams, their work
+ * on each task, project priority and dates, and task deadlines can change; cells that differ from A show A's value.
+ * {@code a-view}: the plan, read-only, next to B.
  */
-const props = defineProps<{ plan?: ScenarioDoc | null }>()
-const locked = !!props.plan
+const props = defineProps<{ mode?: 'base' | 'b' | 'a-view' }>()
+const mode = props.mode ?? 'base'
+/** Projects and tasks are fixed: no adding, removing, renaming or reordering. */
+const locked = mode !== 'base'
+const readOnly = mode === 'a-view'
 
-const store = locked ? useAlternative() : useScenario()
+const store = mode === 'b' ? useAlternative() : useScenario()
+const planA = useScenario()
 const toast = useToast()
 const doc = computed(() => store.doc!)
 
@@ -35,9 +43,30 @@ const grids: Record<Exclude<Table, 'scenario'>, typeof tasksGrid> = {
   groups: groupsGrid, projects: projectsGrid, tasks: tasksGrid,
 }
 
+/** Jumps to the cell an issue is about. */
 function showIssue(i: Issue) {
-  if (i.table !== 'scenario') grids[i.table].value?.focusCell(i.rowId, i.col)
+  const table = i.table
+  if (table === 'scenario') return
+  if (table === 'tasks') query.value = ''
+  nextTick(() => grids[table].value?.focusCell(i.rowId, i.col))
 }
+defineExpose({ showIssue })
+
+// ---- Plan-wide settings ----
+
+const startDate = computed<Date | null>({
+  get: () => {
+    const s = doc.value.startDate
+    if (!s) return null
+    const [y, m, d] = s.split('-').map(Number)
+    return new Date(y, m - 1, d)
+  },
+  set: (d: Date | null) => {
+    doc.value.startDate = d
+      ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      : ''
+  },
+})
 
 function notifyUndoable(summary: string, detail?: string) {
   toast.add({ group: 'undo', severity: 'secondary', summary, detail, life: 10000 })
@@ -54,45 +83,72 @@ function reorder<T extends { id: string }>(list: T[], ids: Set<string>, beforeId
   return rest
 }
 
-// ---- Differences from the plan (scenario only) ----
+// ---- Differences from A (B only) ----
 
-const base = computed(() => (props.plan ? baseline(props.plan) : null))
-const was = (v: string) => `Current: ${v || 'empty'}`
+const base = computed(() => (mode === 'b' && planA.doc ? baseline(planA.doc) : null))
 const numText = (v: number | null | undefined) => (v === null || v === undefined ? '' : formatNumber(v))
 
-function groupChanged(row: GridRow, col: GridColumn) {
+/** A cell B changed: its tooltip, and A's value shown crossed out (none for a team new in B). */
+interface Diff { tip: string; was?: string }
+const diff = (a: string): Diff => ({ tip: `A: ${a || 'empty'}`, was: a || '—' })
+
+function groupDiff(row: GridRow, col: GridColumn): Diff | undefined {
   const g = base.value && groupById(row.id)
   if (!g) return undefined
   const o = base.value!.groups.get(g.key)
-  if (!o) return 'New in this scenario'
-  if (col.key === 'name' && o.name !== g.name) return was(o.name)
-  if (col.key === 'capacity' && o.capacity !== g.capacity) return was(numText(o.capacity))
+  if (!o) return { tip: 'New in B' }
+  if (col.key === 'name' && o.name !== g.name) return diff(o.name)
+  if (col.key === 'capacity' && o.capacity !== g.capacity) return diff(numText(o.capacity))
   return undefined
 }
 
-function taskChanged(row: GridRow, col: GridColumn) {
+function projectDiff(row: GridRow, col: GridColumn): Diff | undefined {
+  const p = base.value && projectById(row.id)
+  const o = p && base.value!.projects.get(p.key)
+  if (!p || !o) return undefined
+  if (col.key === 'priority' && o.priority !== p.priority) return diff(`P${o.priority}`)
+  if ((col.key === 'deadline' || col.key === 'earliestStart') && (o[col.key] ?? null) !== (p[col.key] ?? null)) {
+    return diff(formatDate(o[col.key]))
+  }
+  return undefined
+}
+
+function taskDiff(row: GridRow, col: GridColumn): Diff | undefined {
   const t = base.value && taskById.value.get(row.id)
+  if (!t) return undefined
+  if (col.key === 'deadline') {
+    const o = base.value!.tasks.get(t.key)
+    return o && (o.deadline ?? null) !== (t.deadline ?? null) ? diff(formatDate(o.deadline)) : undefined
+  }
   const c = parseCol(col.key)
-  if (!t || !c) return undefined
+  if (!c) return undefined
   const d = t.demands.find(x => x.groupId === c.group.id)
-  if (!base.value!.groups.has(c.group.key)) return d ? 'New team in this scenario' : undefined
+  if (!base.value!.groups.has(c.group.key)) return d ? { tip: 'New team in B' } : undefined
   const o = demandIn(base.value!, t.key, c.group.key)
   const value = (x: typeof d) => (x ? (c.kind === 'days' ? x.effort : x.people) : null)
-  return value(d) !== value(o) ? was(numText(value(o))) : undefined
+  return value(d) !== value(o) ? diff(numText(value(o))) : undefined
 }
+
+const tipOf = (f: (row: GridRow, col: GridColumn) => Diff | undefined) => (row: GridRow, col: GridColumn) => f(row, col)?.tip
+const wasOf = (f: (row: GridRow, col: GridColumn) => Diff | undefined) => (row: GridRow, col: GridColumn) => f(row, col)?.was
+const allReadonly = () => true
+
+/** B: only the tasks with a changed cell. */
+const onlyChanged = ref(false)
+const taskIsChanged = (t: Task) => taskColumns.value.some(c => !!taskDiff({ id: t.id, kind: 'data' }, c))
 
 // ---- Teams ----
 
 const groupColumns: GridColumn[] = [
-  { key: 'name', header: 'Team', type: 'text', width: 220 },
+  { key: 'name', header: 'Team', type: 'text', width: 180 },
   {
-    key: 'capacity', header: 'People', type: 'number', width: 110,
+    key: 'capacity', header: 'People', type: 'number', width: 96,
     help: 'How many people the team has, in whole people. 0 turns the team off: its work waits.',
   },
 ]
 const groupRows = computed<GridRow[]>(() => [
   ...doc.value.groups.map(g => ({ id: g.id, kind: 'data' as const })),
-  { id: 'new:groups', kind: 'new' },
+  ...(readOnly ? [] : [{ id: 'new:groups', kind: 'new' as const }]),
 ])
 const groupById = (id: string) => doc.value.groups.find(g => g.id === id)
 
@@ -132,26 +188,29 @@ function removeGroups(rows: GridRow[]) {
 
 const priorityOptions = [1, 2, 3, 4, 5].map(n => ({ label: `P${n}`, value: n }))
 const projectColumns: GridColumn[] = [
-  { key: 'name', header: 'Project', type: 'text', width: 280 },
+  { key: 'name', header: 'Project', type: 'text', width: 240 },
   {
-    key: 'priority', header: 'Priority', type: 'select', width: 110, options: priorityOptions,
+    key: 'priority', header: 'Priority', type: 'select', width: 96, options: priorityOptions,
     help: 'P1 projects are planned first; everything else is planned around them.',
   },
   {
-    key: 'deadline', header: 'Deadline', type: 'date', width: 160,
+    key: 'deadline', header: 'Deadline', type: 'date', width: 132,
     help: 'Optional. Meeting deadlines counts more than priority.',
   },
   {
-    key: 'earliestStart', header: 'Not before', type: 'date', width: 160,
+    key: 'earliestStart', header: 'Not before', type: 'date', width: 132,
     help: 'Optional. No work on this project starts before this date.',
   },
-  { key: 'color', header: 'Color', type: 'color', width: 80 },
+  { key: 'color', header: 'Color', type: 'color', width: 64 },
 ]
 const projectRows = computed<GridRow[]>(() => [
   ...doc.value.projects.map(p => ({ id: p.id, kind: 'data' as const })),
   ...(locked ? [] : [{ id: 'new:projects', kind: 'new' as const }]),
 ])
 const projectById = (id: string) => doc.value.projects.find(p => p.id === id)
+/** In B, a project's priority and dates are its own; the rest follows A. */
+const projectReadonly = (_row: GridRow, col: GridColumn) =>
+  readOnly || (locked && !['priority', 'deadline', 'earliestStart'].includes(col.key))
 
 function getProject(row: GridRow, col: GridColumn) {
   const p = projectById(row.id)
@@ -219,15 +278,54 @@ const taskColumns = computed<GridColumn[]>(() => [
   },
 ])
 
-const taskRows = computed<GridRow[]>(() => doc.value.projects.flatMap(p => {
-  const tasks = doc.value.tasks.filter(t => t.projectId === p.id)
-  const section = `sec:${p.id}`
-  return [
-    { id: section, kind: 'section' as const, label: p.name || 'Unnamed project', color: p.color, meta: `P${p.priority} · ${plural(tasks.length, 'task')}` },
-    ...tasks.map(t => ({ id: t.id, kind: 'data' as const, section })),
-    ...(locked ? [] : [{ id: `new:${p.id}`, kind: 'new' as const, section }]),
-  ]
-}))
+// ---- Search, fold, shortcuts ----
+
+const query = ref('')
+const searchOpen = ref(false)
+const searchInput = ref<HTMLInputElement>()
+const allCollapsed = ref(false)
+const keysPop = ref<InstanceType<typeof Popover>>()
+
+function openSearch() {
+  searchOpen.value = true
+  nextTick(() => searchInput.value?.focus())
+}
+function closeSearch() {
+  query.value = ''
+  searchOpen.value = false
+}
+function toggleAll() {
+  allCollapsed.value = !allCollapsed.value
+  tasksGrid.value?.setAllCollapsed(allCollapsed.value)
+}
+
+const SHORTCUTS: [string[], string][] = [
+  [['Type'], 'Edit the cell'],
+  [['Enter'], 'Change the value, or pick from a list'],
+  [['Tab', '←↑↓→'], 'Move'],
+  [['Shift', '←↑↓→'], 'Select'],
+  [['Ctrl/⌘', 'D'], 'Fill down'],
+  [['Ctrl/⌘', 'C', 'V'], 'Copy and paste, also with Excel'],
+  [['Alt', '↑↓'], 'Move rows (or drag the grip)'],
+  [['Delete'], 'Clear the cells'],
+  [['Ctrl/⌘', 'Delete'], 'Remove the rows'],
+  [['Ctrl/⌘', 'Z'], 'Undo'],
+]
+
+const taskRows = computed<GridRow[]>(() => {
+  const q = query.value.trim().toLowerCase()
+  return doc.value.projects.flatMap(p => {
+    const all = doc.value.tasks.filter(t => t.projectId === p.id)
+    const tasks = all.filter(t => (!q || t.name.toLowerCase().includes(q)) && (!onlyChanged.value || taskIsChanged(t)))
+    if ((q || onlyChanged.value) && !tasks.length) return []
+    const section = `sec:${p.id}`
+    return [
+      { id: section, kind: 'section' as const, label: p.name || 'Unnamed project', color: p.color, meta: `P${p.priority}` },
+      ...tasks.map(t => ({ id: t.id, kind: 'data' as const, section })),
+      ...(locked || q ? [] : [{ id: `new:${p.id}`, kind: 'new' as const, section }]),
+    ]
+  })
+})
 
 const taskById = computed(() => new Map(doc.value.tasks.map(t => [t.id, t])))
 // Max people typed earlier for a team, kept while its days are cleared, so retyping days doesn't reset it.
@@ -282,7 +380,7 @@ function setTask(row: GridRow, col: GridColumn, v: unknown) {
 }
 
 function taskReadonly(row: GridRow, col: GridColumn) {
-  if (locked && !parseCol(col.key)) return true
+  if (readOnly || (locked && !parseCol(col.key) && col.key !== 'deadline')) return true
   return col.key.startsWith('people:') && getTask(row, { ...col, key: col.key.replace('people:', 'days:') }) === null
 }
 
@@ -417,56 +515,79 @@ function onDepsHide() {
   tasksGrid.value?.focus()
 }
 
-const tableIssues = computed(() => store.issues.filter(i => i.table !== 'scenario'))
+const TASKS_HELP = 'For each team, person-days is the work for one person alone and max people is the most people on it at '
+  + 'once. People go to tasks by priority and move on when a task is done. Only the parallel share of the work splits '
+  + 'between people: 20 person-days with 2 people at 80% takes 12 working days, not 10.'
 </script>
 
 <template>
   <div class="inputs">
-    <Message v-if="tableIssues.length || store.serverErrors.length" severity="warn" class="problems">
-      <strong>Changes aren't saved until {{ tableIssues.length === 1 ? 'this is' : 'these are' }} fixed:</strong>
-      <ul>
-        <li v-for="(i, n) in tableIssues" :key="n">
-          <a href="#" @click.prevent="showIssue(i)">{{ i.where }}</a>: {{ i.message }}
-        </li>
-        <li v-for="e in store.serverErrors" :key="e">{{ e }}</li>
-      </ul>
-    </Message>
+    <div class="settings">
+      <label class="field">
+        Plan starts
+        <i v-if="locked" v-tooltip.bottom="'Same as A'" class="pi pi-lock lock" />
+        <DatePicker v-model="startDate" date-format="d M yy" show-icon icon-display="input" size="small"
+                    :manual-input="false" :disabled="locked" class="start-picker" />
+      </label>
+      <label class="field">
+        Parallel by default
+        <i v-if="locked" v-tooltip.bottom="'Same as A'" class="pi pi-lock lock" />
+        <InputNumber v-model="doc.parallelPct" :min="0" :max="100" suffix="%" :allow-empty="false" size="small"
+                     :disabled="locked" input-class="parallel-input" aria-label="Default parallel share" />
+        <i v-tooltip.bottom="PARALLEL_HELP" class="pi pi-info-circle ui-info" />
+      </label>
+    </div>
 
     <div class="inputs-top">
-      <section class="panel">
-        <header>
-          <h3>Teams</h3>
-          <p v-if="!locked">Who does the work, and how many people each team has.</p>
-        </header>
-        <DataGrid ref="groupsGrid" :changed="base ? groupChanged : undefined" label="Teams" :columns="groupColumns" :rows="groupRows" :get="getGroup"
-                  :set="setGroup" :error="errorOf" :create="createGroup" :remove="removeGroups" :move="moveGroups"
+      <section class="ui-card">
+        <header class="ui-card-head"><h3>Teams</h3></header>
+        <DataGrid ref="groupsGrid" :changed="base ? tipOf(groupDiff) : undefined" :base="base ? wasOf(groupDiff) : undefined"
+                  label="Teams" :columns="groupColumns" :rows="groupRows" :get="getGroup" :set="setGroup" :error="errorOf"
+                  :readonly="readOnly ? allReadonly : undefined" :create="readOnly ? undefined : createGroup"
+                  :remove="readOnly ? undefined : removeGroups" :move="readOnly ? undefined : moveGroups"
                   new-placeholder="Add a team" />
       </section>
-      <section class="panel">
-        <header>
+      <section class="ui-card">
+        <header class="ui-card-head">
           <h3>Projects</h3>
-          <p v-if="!locked">Priority decides who goes first when teams are busy.</p>
+          <i v-if="mode === 'b'" v-tooltip.bottom="'Projects follow A. Priority, deadline and not before can change in B.'" class="pi pi-lock ui-info" />
+          <i v-else v-tooltip.bottom="'Priority decides who goes first when teams are busy.'" class="pi pi-info-circle ui-info" />
         </header>
-        <DataGrid v-if="locked" label="Projects" :columns="projectColumns" :rows="projectRows" :get="getProject"
-                  :set="setProject" :readonly="() => true" />
-        <DataGrid v-else ref="projectsGrid" label="Projects" :columns="projectColumns" :rows="projectRows" :get="getProject"
-                  :set="setProject" :error="errorOf" :create="createProject" :remove="removeProjects" :move="moveProjects"
-                  new-placeholder="Add a project" />
+        <DataGrid ref="projectsGrid" label="Projects" :columns="projectColumns" :rows="projectRows" :get="getProject"
+                  :set="setProject" :error="errorOf" :readonly="projectReadonly"
+                  :changed="base ? tipOf(projectDiff) : undefined" :base="base ? wasOf(projectDiff) : undefined"
+                  :create="locked ? undefined : createProject" :remove="locked ? undefined : removeProjects"
+                  :move="locked ? undefined : moveProjects" new-placeholder="Add a project" />
       </section>
     </div>
 
-    <section class="panel">
-      <header>
+    <section class="ui-card">
+      <header class="ui-card-head">
         <h3>Tasks</h3>
-        <p v-if="!locked">
-          For each team, <strong>person-days</strong> is the work for one person alone and <strong>max people</strong> is
-          the most people on it at once. People go to tasks by priority and move on when a task is done. Only the
-          <strong>parallel</strong> share of the work splits between people: 20 person-days with 2 people at 80% takes
-          12 working days, not 10.
-        </p>
+        <i v-if="mode === 'b'" v-tooltip.bottom="'Names, order, waits for and parallel follow A.'" class="pi pi-lock ui-info" />
+        <i v-else v-tooltip.bottom="TASKS_HELP" class="pi pi-info-circle ui-info" />
+        <div class="ui-card-tools">
+          <label v-if="mode === 'b'" class="only-changed"><Checkbox v-model="onlyChanged" binary /> Only changed rows</label>
+          <span v-if="searchOpen" class="search">
+            <i class="pi pi-search" />
+            <input ref="searchInput" v-model="query" placeholder="Find a task" aria-label="Find a task"
+                   @keydown.esc.prevent="closeSearch" />
+            <button type="button" class="search-x" aria-label="Close search" @click="closeSearch"><i class="pi pi-times" /></button>
+          </span>
+          <Button v-else v-tooltip.bottom="'Find a task'" icon="pi pi-search" text rounded severity="secondary" size="small"
+                  aria-label="Find a task" @click="openSearch" />
+          <Button v-tooltip.bottom="allCollapsed ? 'Expand all' : 'Collapse all'" text rounded severity="secondary" size="small"
+                  :icon="allCollapsed ? 'pi pi-angle-double-down' : 'pi pi-angle-double-up'"
+                  :aria-label="allCollapsed ? 'Expand all' : 'Collapse all'" @click="toggleAll" />
+          <Button v-tooltip.bottom="'Keyboard shortcuts'" icon="pi pi-question-circle" text rounded severity="secondary" size="small"
+                  aria-label="Keyboard shortcuts" @click="keysPop?.toggle($event)" />
+        </div>
       </header>
-      <p v-if="!doc.projects.length" class="empty">Add a project first; its tasks are listed here.</p>
-      <DataGrid v-else ref="tasksGrid" :changed="base ? taskChanged : undefined" label="Tasks" :columns="taskColumns"
+      <p v-if="!doc.projects.length" class="empty">Add a project first.</p>
+      <p v-else-if="query && !taskRows.length" class="empty">No task matches "{{ query }}".</p>
+      <p v-else-if="onlyChanged && !taskRows.length" class="empty">No task differs from A.</p>
+      <DataGrid v-else ref="tasksGrid" :changed="base ? tipOf(taskDiff) : undefined" :base="base ? wasOf(taskDiff) : undefined"
+                label="Tasks" :columns="taskColumns"
                 :rows="taskRows" :get="getTask" :set="setTask" :readonly="taskReadonly" :error="errorOf" :hint="taskHint"
                 :copy-text="depsText" :create="locked ? undefined : createTask" :remove="locked ? undefined : removeTasks"
                 :move="locked ? undefined : moveTasks" :row-actions="locked ? undefined : taskActions"
@@ -479,12 +600,16 @@ const tableIssues = computed(() => store.issues.filter(i => i.table !== 'scenari
           </span>
         </template>
       </DataGrid>
-      <p v-if="!locked" class="keys">
-        Type to edit · Enter or double-click to change · Tab and arrows to move · Shift+arrows to select ·
-        Ctrl/⌘+D fills down · copy and paste work with Excel · drag <i class="pi pi-bars" /> or Alt+↑/↓ to move rows,
-        or use <i class="pi pi-ellipsis-v" /> to move a task to another project · Ctrl/⌘+Z undoes
-      </p>
     </section>
+
+    <Popover ref="keysPop">
+      <table class="keys">
+        <tr v-for="([keys, what], i) in SHORTCUTS" :key="i">
+          <td><template v-for="(k, j) in keys" :key="j"><kbd>{{ k }}</kbd>{{ ' ' }}</template></td>
+          <td>{{ what }}</td>
+        </tr>
+      </table>
+    </Popover>
 
     <Popover ref="depsPop" class="deps-pop" @show="onDepsShow" @hide="onDepsHide">
       <div class="deps-head">
@@ -500,24 +625,42 @@ const tableIssues = computed(() => store.issues.filter(i => i.table !== 'scenari
 </template>
 
 <style scoped>
-.inputs { display: flex; flex-direction: column; gap: 20px; }
-.inputs-top { display: grid; grid-template-columns: minmax(300px, 2fr) minmax(480px, 5fr); gap: 20px; align-items: start; }
+.inputs { display: flex; flex-direction: column; gap: 16px; }
+.settings { display: flex; align-items: center; gap: 22px; color: var(--p-text-muted-color); }
+.field { display: inline-flex; align-items: center; gap: 8px; }
+.start-picker { width: 10rem; }
+.field :deep(.parallel-input) { width: 4.5rem; }
+.lock { font-size: 0.75rem; }
+.only-changed { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; font-size: 0.85rem; color: var(--p-text-muted-color); cursor: pointer; }
+.inputs-top { display: grid; grid-template-columns: minmax(300px, 2fr) minmax(480px, 5fr); gap: 16px; align-items: start; }
 @media (max-width: 1240px) { .inputs-top { grid-template-columns: minmax(0, 1fr); } }
-.panel { min-width: 0; }
-.panel header { margin-bottom: 8px; }
-.panel h3 { margin: 0 0 2px; font-size: 1.15rem; }
-.panel header p { margin: 0; color: var(--p-text-muted-color); font-size: 0.9rem; }
-.empty { color: var(--p-text-muted-color); }
-.keys { margin: 6px 0 0; color: var(--p-text-muted-color); font-size: 0.875rem; }
-.problems ul { margin: 4px 0 0; padding-left: 18px; }
-.problems a { color: inherit; font-weight: 600; }
+.empty { margin: 0; padding: 12px 16px 16px; color: var(--p-text-muted-color); border-top: 1px solid var(--p-content-border-color); }
+.search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 15rem;
+  height: 2rem;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--p-primary-color);
+  border-radius: var(--p-border-radius-md);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--p-primary-color) 25%, transparent);
+  color: var(--p-text-muted-color);
+}
+.search .pi { font-size: 0.8rem; }
+.search input { flex: 1; min-width: 0; font: inherit; color: var(--p-text-color); background: transparent; border: 0; outline: 0; }
+.search-x { display: grid; place-items: center; padding: 4px; color: inherit; background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
+.search-x:hover { color: var(--p-text-color); }
+.keys { border-collapse: collapse; font-size: 0.8rem; }
+.keys td { padding: 3px 6px; white-space: nowrap; }
+.keys td:first-child { text-align: right; }
 .deps { display: inline-flex; gap: 4px; overflow: hidden; }
 .dep {
-  padding: 1px 8px;
-  border-radius: 10px;
+  padding: 0 7px;
+  border-radius: 9px;
   background: var(--p-content-hover-background);
   border: 1px solid var(--p-content-border-color);
-  font-size: 0.85rem;
+  font-size: 0.78rem;
 }
 .deps-head { margin-bottom: 8px; color: var(--p-text-muted-color); }
 .deps-head strong { color: var(--p-text-color); }

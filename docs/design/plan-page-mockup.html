@@ -1,0 +1,1234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+<title>Plan Page Redesign</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: a reading column for the proposal, with full-width "app frames" that mirror Team Planner's own PrimeVue Aura look. */
+:root {
+  --bg: #f5f5f8; --paper: #ffffff; --ink: #1c1e2b; --muted: #5d6275; --line: #e1e2eb;
+  --accent: #4f46e5; --accent-soft: #eef0ff; --accent-ink: #3730a3;
+  --a: #64748b; --a-soft: #eef2f6; --a-ink: #334155;
+  --b: #d97706; --b-soft: #fff3dc; --b-ink: #92400e;
+  --good: #15803d; --good-soft: #dcfce7; --bad: #dc2626; --bad-soft: #fee2e2;
+  --app-bg: #f8fafc; --app-card: #ffffff; --app-border: #e2e8f0; --app-hover: #f1f5f9; --app-muted: #64748b; --app-ink: #0f172a;
+  --shadow: 0 1px 2px rgb(15 23 42 / .06), 0 8px 24px rgb(15 23 42 / .06);
+  --f-doc: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --f-mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+  --f-app: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e0f15; --paper: #16171f; --ink: #e6e7ef; --muted: #9b9eb2; --line: #2a2c39;
+  --accent: #818cf8; --accent-soft: #24264d; --accent-ink: #c7cbff;
+  --a: #94a3b8; --a-soft: #1e2430; --a-ink: #cbd5e1;
+  --b: #f59e0b; --b-soft: #35280e; --b-ink: #fcd34d;
+  --good: #4ade80; --good-soft: #13321f; --bad: #f87171; --bad-soft: #3b1818;
+  --app-bg: #09090b; --app-card: #18181b; --app-border: #2c2c31; --app-hover: #222227; --app-muted: #a1a1aa; --app-ink: #f4f4f5;
+  --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 8px 24px rgb(0 0 0 / .35);
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #0e0f15; --paper: #16171f; --ink: #e6e7ef; --muted: #9b9eb2; --line: #2a2c39;
+  --accent: #818cf8; --accent-soft: #24264d; --accent-ink: #c7cbff;
+  --a: #94a3b8; --a-soft: #1e2430; --a-ink: #cbd5e1;
+  --b: #f59e0b; --b-soft: #35280e; --b-ink: #fcd34d;
+  --good: #4ade80; --good-soft: #13321f; --bad: #f87171; --bad-soft: #3b1818;
+  --app-bg: #09090b; --app-card: #18181b; --app-border: #2c2c31; --app-hover: #222227; --app-muted: #a1a1aa; --app-ink: #f4f4f5;
+  --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 8px 24px rgb(0 0 0 / .35);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--f-doc); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-inline: 20px; padding-block: 40px 80px; }
+.col { max-width: 760px; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: 2.1rem; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.45rem; font-weight: 650; margin-bottom: 6px; }
+h3 { font-size: 1.05rem; font-weight: 600; }
+p { margin: 0; }
+.eyebrow { font: 500 .75rem/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.lead { font-size: 1.08rem; color: var(--muted); margin-top: 12px; }
+section.doc { margin-top: 64px; display: flex; flex-direction: column; gap: 16px; }
+.sub { color: var(--muted); }
+.rec { display: inline-block; font: 600 .7rem/1 var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--accent-ink); background: var(--accent-soft); padding: 5px 7px; border-radius: 4px; vertical-align: middle; }
+.glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 28px; }
+.glance div { padding: 14px 16px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
+.glance b { display: block; font-size: .95rem; margin-bottom: 2px; }
+.glance span { color: var(--muted); font-size: .9rem; }
+kbd { font: 500 .78em var(--f-mono); padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--paper); }
+ul.plain { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.scroller { overflow-x: auto; padding-bottom: 6px; }
+
+/* ---------- App frame (mirrors the real app) ---------- */
+.frame { min-width: 1080px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--app-bg); box-shadow: var(--shadow); font: 14px/1.45 var(--f-app); color: var(--app-ink); display: grid; grid-template-columns: 52px 1fr; }
+.frame.short { min-width: 0; }
+.rail { border-right: 1px solid var(--app-border); background: var(--app-card); display: flex; flex-direction: column; align-items: center; gap: 14px; padding-block: 14px; }
+.rail i { width: 26px; height: 26px; border-radius: 7px; display: block; background: var(--app-hover); }
+.rail i.logo { background: var(--accent); }
+.app { padding: 12px 22px 24px; min-width: 0; }
+.app-head { display: flex; align-items: center; gap: 14px; height: 44px; }
+.pname { font-size: 1.2rem; font-weight: 650; }
+.spacer { flex: 1; }
+.saved { color: var(--app-muted); font-size: .85rem; }
+.icon-btn { width: 30px; height: 30px; border-radius: 50%; display: inline-grid; place-items: center; color: var(--app-muted); }
+.seg { display: inline-flex; padding: 3px; border-radius: 9px; background: var(--app-hover); border: 1px solid var(--app-border); gap: 2px; }
+.seg button { font: 500 .85rem var(--f-app); border: 0; background: transparent; color: var(--app-muted); padding: 5px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.seg button:hover { color: var(--app-ink); }
+.seg button.on { background: var(--app-card); color: var(--app-ink); box-shadow: 0 1px 2px rgb(0 0 0 / .1); }
+button:focus-visible, .stp:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ab { display: inline-grid; place-items: center; min-width: 20px; height: 18px; padding: 0 5px; border-radius: 5px; font: 700 .72rem var(--f-app); }
+.ab.a { background: var(--a-soft); color: var(--a-ink); border: 1px solid var(--a); }
+.ab.b { background: var(--b-soft); color: var(--b-ink); border: 1px solid var(--b); }
+
+/* Step bar: Input → [Plan] → Plan */
+.steps { display: grid; grid-template-columns: 1fr auto 1fr; align-items: stretch; margin: 6px 0 16px; border-bottom: 1px solid var(--app-border); }
+.stp { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: transparent; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; text-align: left; cursor: pointer; font: inherit; color: var(--app-muted); }
+.stp:hover { color: var(--app-ink); background: var(--app-hover); }
+.stp.on { color: var(--app-ink); border-bottom-color: var(--accent); }
+.stp .n { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: .8rem; border: 1.5px solid currentColor; flex: none; }
+.stp.on .n { background: var(--accent); border-color: var(--accent); color: #fff; }
+.stp b { display: block; font-size: .95rem; font-weight: 600; }
+.stp small { display: block; font-size: .8rem; color: var(--app-muted); }
+.stp small .warn { color: var(--b); font-weight: 600; }
+.stp.plan { justify-content: flex-end; }
+.seam { display: flex; align-items: center; gap: 10px; padding: 0 14px; position: relative; }
+.seam::before, .seam::after { content: ''; width: 28px; height: 1px; background: var(--app-border); }
+.btn { font: 600 .9rem var(--f-app); border: 1px solid var(--accent); background: var(--accent); color: #fff; padding: 8px 16px; border-radius: 7px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.btn:hover { filter: brightness(1.08); }
+.btn.ghost { background: transparent; color: var(--app-muted); border-color: var(--app-border); font-weight: 500; padding: 5px 10px; }
+.btn.ghost:hover { color: var(--app-ink); }
+.spin { width: 12px; height: 12px; border: 2px solid rgb(255 255 255 / .4); border-top-color: #fff; border-radius: 50%; animation: sp .7s linear infinite; }
+@keyframes sp { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+/* Cards and grids */
+.card { background: var(--app-card); border: 1px solid var(--app-border); border-radius: 10px; min-width: 0; }
+.card-h { display: flex; align-items: baseline; gap: 10px; padding: 10px 14px 8px; }
+.card-h h4 { margin: 0; font-size: 1rem; font-weight: 650; }
+.card-h .hint { color: var(--app-muted); font-size: .82rem; }
+.card-h .tools { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.qi { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--app-border); display: inline-grid; place-items: center; font-size: .7rem; color: var(--app-muted); cursor: help; }
+table.g { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
+table.g th { font-weight: 600; color: var(--app-muted); font-size: .76rem; text-align: left; padding: 6px 8px; border-top: 1px solid var(--app-border); border-bottom: 1px solid var(--app-border); background: var(--app-hover); white-space: nowrap; }
+table.g th.c { text-align: center; }
+table.g td { padding: 5px 8px; border-bottom: 1px solid var(--app-border); white-space: nowrap; }
+table.g td + td, table.g th + th { border-left: 1px solid var(--app-border); }
+table.g td.num { text-align: right; }
+table.g td.dim { color: var(--app-muted); }
+table.g tr.sec td { background: var(--app-bg); font-weight: 650; }
+table.g tr.add td { color: var(--app-muted); }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 0; flex: none; }
+.pill { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: .78rem; border: 1px solid var(--app-border); background: var(--app-hover); margin-right: 3px; }
+td.chg { background: var(--b-soft); box-shadow: inset 0 0 0 1px var(--b); position: relative; font-weight: 650; }
+td.chg .was { font-weight: 400; color: var(--b-ink); font-size: .72rem; margin-right: 6px; text-decoration: line-through; }
+.locked { color: var(--app-muted); }
+.lock { font-size: .72rem; color: var(--app-muted); display: inline-flex; gap: 4px; align-items: center; }
+
+.input-top { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; margin-bottom: 16px; }
+.settings { display: flex; gap: 22px; align-items: center; color: var(--app-muted); font-size: .85rem; margin-bottom: 14px; }
+.settings .fld { display: inline-flex; align-items: center; gap: 8px; }
+.settings .box { color: var(--app-ink); border: 1px solid var(--app-border); background: var(--app-card); border-radius: 6px; padding: 3px 9px; }
+
+/* compare tint: a coloured spine on the content shows which side you are looking at */
+.sidewrap { border-left: 3px solid transparent; padding-left: 14px; margin-left: -17px; }
+.sidewrap.a { border-left-color: var(--a); }
+.sidewrap.b { border-left-color: var(--b); }
+.abbar { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.abseg { display: inline-flex; border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; background: var(--app-card); }
+.abseg button { font: inherit; border: 0; background: transparent; padding: 7px 14px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--app-muted); }
+.abseg button + button { border-left: 1px solid var(--app-border); }
+.abseg button small { font-size: .78rem; }
+.abseg button.on.a { background: var(--a-soft); color: var(--app-ink); }
+.abseg button.on.b { background: var(--b-soft); color: var(--app-ink); }
+.note { font-size: .85rem; color: var(--app-muted); }
+.banner { border: 1px solid var(--a); background: var(--a-soft); color: var(--a-ink); border-radius: 8px; padding: 8px 12px; font-size: .85rem; margin-bottom: 14px; display: flex; gap: 8px; align-items: center; }
+.banner a { color: inherit; font-weight: 600; }
+.toggle { display: inline-flex; align-items: center; gap: 7px; font-size: .85rem; color: var(--app-muted); cursor: pointer; }
+.toggle input { accent-color: var(--accent); }
+
+/* KPIs */
+.kpis { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
+.ic { display: inline-flex; vertical-align: -2px; }
+.ic svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ic.fill svg { fill: currentColor; stroke: none; }
+.st-ok { color: var(--good); }
+.st-old { color: var(--b); }
+.stp .ic { font-size: 1rem; }
+.count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: .72rem; font-weight: 700; background: var(--b-soft); color: var(--b-ink); border: 1px solid var(--b); }
+.kpi { padding: 5px 12px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-card); color: var(--app-muted); font-size: .85rem; }
+.kpi strong { color: var(--app-ink); margin-left: 4px; font-size: .98rem; }
+.stale { color: var(--b-ink); background: var(--b-soft); border-color: var(--b); }
+
+/* Timeline: one scroll, label column + track, paired A/B lanes per team */
+.tlcard { overflow: hidden; }
+.tl-tools { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--app-border); flex-wrap: wrap; }
+.icon-btn { border: 0; background: transparent; cursor: pointer; font: inherit; }
+.search { border: 1px solid var(--app-border); border-radius: 6px; padding: 4px 10px; color: var(--app-muted); background: var(--app-card); }
+.mline { position: absolute; top: 28px; bottom: 0; width: 0; border-left: 1px solid color-mix(in srgb, var(--app-border) 80%, transparent); pointer-events: none; }
+.icon-btn:hover { background: var(--app-hover); color: var(--app-ink); }
+.search.open { display: inline-flex; align-items: center; gap: 6px; width: 220px; padding: 3px 4px 3px 9px; border-color: var(--accent); }
+.search.open input { border: 0; outline: 0; background: transparent; font: inherit; color: var(--app-ink); flex: 1; min-width: 0; }
+.search .x { border: 0; background: transparent; color: var(--app-muted); cursor: pointer; display: inline-grid; place-items: center; padding: 2px; }
+.legend { display: flex; gap: 16px; align-items: center; padding: 6px 12px; font-size: .76rem; color: var(--app-muted); border-bottom: 1px solid var(--app-border); flex-wrap: wrap; }
+.lg { display: inline-flex; align-items: center; gap: 6px; }
+.lg > i { width: 18px; height: 8px; border-radius: 2px; display: inline-block; }
+.tl-scroll { max-height: 640px; overflow: auto; position: relative; font-size: .8rem; }
+.tlg { display: grid; grid-template-columns: var(--labw) 1fr; position: relative; }
+.axl, .axt { position: sticky; top: 0; z-index: 5; height: 28px; background: var(--app-card); border-bottom: 1px solid var(--app-border); }
+.axl { padding: 6px 12px; color: var(--app-muted); font-weight: 600; }
+.axt { border-left: 1px solid var(--app-border); }
+.tick { position: absolute; top: 0; height: 28px; border-left: 1px solid var(--app-border); }
+.tick b { position: absolute; top: 6px; left: 5px; font-weight: 600; color: var(--app-muted); font-size: .74rem; white-space: nowrap; }
+.row { display: contents; }
+.row > .lab, .row > .trk { border-bottom: 1px solid color-mix(in srgb, var(--app-border) 60%, transparent); }
+.row > .lab { position: relative; padding: 7px 12px 7px 28px; min-width: 0; }
+.row > .trk { position: relative; border-left: 1px solid var(--app-border); }
+.row .hd { display: flex; align-items: center; gap: 6px; min-width: 0; padding-right: 44px; }
+.row .nm { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.row .dd { flex: none; }
+.row .meta { margin-left: auto; flex: none; font-size: .72rem; color: var(--app-muted); font-weight: 400; }
+.row.proj > .lab { padding-left: 12px; height: 32px; font-weight: 650; background: var(--app-bg); display: flex; align-items: center; }
+.row.proj .hd { padding-right: 0; flex: 1; }
+.row.proj .nm { display: flex; align-items: center; }
+.row.proj > .trk { height: 32px; background-color: var(--app-bg); }
+.row.ov > .lab { height: 30px; padding-top: 6px; display: flex; gap: 8px; align-items: center; }
+.row.ov > .trk { height: 30px; }
+.lt { position: absolute; right: 12px; display: flex; align-items: center; font-size: .72rem; color: var(--app-muted); }
+.tk { position: absolute; right: 4px; width: 3px; height: 11px; border-radius: 2px; }
+.tk.a { background: var(--a); }
+.tk.b { background: var(--b); }
+.lane { position: absolute; left: 0; right: 0; height: 11px; }
+.lane.b { background: color-mix(in srgb, var(--b) 9%, transparent); }
+.sg { position: absolute; top: 0; bottom: 0; border-radius: 2px; color: #fff; font: 700 9px/11px var(--f-app); font-style: normal; text-align: center; overflow: hidden; }
+.lane.soft .sg { opacity: .45; }
+.wait { position: absolute; top: 2px; bottom: 2px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--c) 0 1.5px, transparent 1.5px 4px); opacity: .55; }
+.lane.soft .wait { opacity: .3; }
+.sum { position: absolute; border-radius: 3px; }
+.sum.soft { opacity: .45; }
+.ghostbar { position: absolute; top: 6px; height: 18px; border: 1.5px dashed var(--a); border-radius: 4px; }
+.done { position: absolute; top: 9px; font-size: .74rem; color: var(--app-muted); white-space: nowrap; }
+.dm { position: absolute; top: 10px; width: 10px; height: 10px; transform: translateX(-5px) rotate(45deg); background: var(--app-ink); z-index: 1; }
+.dm.static { position: static; transform: rotate(45deg); width: 8px; height: 8px; display: inline-block; margin: 0 2px; }
+.dm.soft, .dline.soft { opacity: .3; }
+.row.task.alt > .lab, .row.task.alt > .trk { background-color: color-mix(in srgb, var(--app-hover) 70%, transparent); }
+.tsep { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dotted color-mix(in srgb, var(--app-border) 90%, transparent); }
+.chev { border: 0; background: transparent; color: var(--app-muted); cursor: pointer; padding: 0; margin-left: -4px; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; flex: none; }
+.chev:hover { background: var(--app-hover); color: var(--app-ink); }
+.prb { color: var(--b-ink); }
+.btn.ghost.on { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent); }
+.dline { position: absolute; top: 0; bottom: 0; border-left: 1.5px dashed color-mix(in srgb, var(--app-ink) 45%, transparent); }
+.row.dim > .lab { opacity: .4; }
+.row.dim > .trk > * { opacity: .25; }
+.row.hl > .lab, .row.hl > .trk { background-color: color-mix(in srgb, var(--accent) 9%, var(--app-card)); }
+.row.tloadhead > .lab, .row.tloadhead > .trk { background: var(--app-card); border-top: 1px solid var(--app-border); height: 30px; }
+.lh { border: 0; background: transparent; font: 650 .85rem var(--f-app); color: var(--app-ink); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 0; margin-left: -16px; }
+.row.tload > .lab, .row.tload > .trk { height: 48px; }
+.row.tload > .lab { display: flex; align-items: flex-start; }
+.row.tload .meta { text-align: right; line-height: 1.35; }
+.row.tload .nm { font-weight: 600; }
+.row.tload svg { position: absolute; left: 0; top: 6px; width: 100%; height: 36px; }
+.ld { vector-effect: non-scaling-stroke; stroke-width: 1.5; }
+.ld.base { fill: color-mix(in srgb, var(--accent) 25%, transparent); stroke: var(--accent); }
+.ld.a { fill: none; stroke: var(--a); stroke-dasharray: 3 2; }
+.ld.b { fill: color-mix(in srgb, var(--b) 28%, transparent); stroke: var(--b); }
+.cap { vector-effect: non-scaling-stroke; stroke-width: 1; stroke-dasharray: 2 3; }
+.cap.base, .cap.a { stroke: var(--app-muted); }
+.cap.b { stroke: var(--b); }
+.cross { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px solid var(--accent); pointer-events: none; z-index: 6; }
+.cross span { position: absolute; left: 4px; background: var(--accent); color: #fff; font-size: .7rem; padding: 0 5px; border-radius: 3px; white-space: nowrap; }
+.btn.stop { background: var(--app-card); color: var(--app-ink); border-color: var(--app-border); }
+.btn.stop .ic { color: var(--bad); }
+.btn.stop .el { color: var(--app-muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.spin.dark { border-color: var(--app-border); border-top-color: var(--accent); }
+.tag.bad { color: var(--bad); background: var(--bad-soft); }
+.drow .dd.bad { color: var(--bad); }
+table.tt { border-collapse: collapse; font-size: 12px; }
+table.tt th, table.tt td { padding: 2px 10px 2px 0; text-align: left; white-space: nowrap; font-weight: 400; }
+table.tt td:first-child { color: var(--app-muted); }
+
+.pane { border: 1px solid var(--app-border); border-radius: 10px; background: var(--app-card); overflow: hidden; position: relative; }
+.pane + .pane { margin-top: 10px; }
+.pane-h { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--app-border); font-size: .85rem; }
+.pane.a { box-shadow: inset 4px 0 0 var(--a); }
+.pane.b { box-shadow: inset 4px 0 0 var(--b); }
+.pane.a .pane-h { background: var(--a-soft); }
+.pane.b .pane-h { background: var(--b-soft); }
+.tag { font-size: .74rem; font-weight: 700; padding: 1px 7px; border-radius: 8px; }
+.tag.good { color: var(--good); background: var(--good-soft); }
+.tag.same { color: var(--app-muted); background: var(--app-hover); }
+
+.tip { position: fixed; z-index: 50; pointer-events: none; background: var(--app-card); border: 1px solid var(--app-border); border-radius: 8px; box-shadow: var(--shadow); padding: 8px 10px; font: 12.5px/1.45 var(--f-app); color: var(--app-ink); min-width: 210px; }
+.tip b { display: block; margin-bottom: 4px; }
+.tip .r { display: flex; gap: 8px; align-items: center; }
+.tip .r span:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+.score { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.6fr); gap: 10px; margin-bottom: 12px; }
+.sc { padding: 10px 14px; }
+.sc .l { font-size: .78rem; color: var(--app-muted); }
+.sc .v { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.sc .v .from { color: var(--app-muted); font-size: .85rem; }
+.sc .v .to { font-weight: 700; font-size: 1.05rem; }
+.sc .tag { display: inline-block; margin-top: 6px; }
+.dumb { padding: 8px 14px 10px; }
+.dumb .l { font-size: .78rem; color: var(--app-muted); margin-bottom: 4px; display: flex; gap: 12px; }
+.dumb .l .k { display: inline-flex; gap: 5px; align-items: center; }
+.drow { display: grid; grid-template-columns: 150px 1fr 60px; align-items: center; gap: 8px; height: 19px; font-size: .78rem; cursor: default; }
+.drow:hover { background: var(--app-hover); }
+.drow .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drow .ln { position: relative; height: 100%; }
+.drow .ln i { position: absolute; top: 50%; height: 2px; background: var(--app-border); }
+.drow .ln b { position: absolute; top: 50%; width: 10px; height: 10px; border-radius: 50%; transform: translate(-5px, -5px); }
+.drow .ln b.a { background: var(--a); }
+.drow .ln b.b { background: var(--b); }
+.drow .ln b.one { width: 9px; height: 9px; transform: translate(-4.5px, -4.5px); }
+.drow .dd .plain { color: var(--app-muted); font-weight: 500; }
+.lg-sep { width: 1px; height: 14px; background: var(--app-border); }
+table.g .dim { color: var(--app-muted); font-size: .78rem; margin-left: 4px; }
+table.g .ab { margin-left: 4px; vertical-align: 1px; }
+.drow .dd { font-weight: 700; text-align: right; color: var(--good); font-variant-numeric: tabular-nums; }
+.kdot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+
+.load { display: grid; grid-template-columns: 70px 1fr 54px; gap: 8px; align-items: center; font-size: .8rem; padding: 3px 0; }
+.load .barbg { height: 10px; border-radius: 5px; background: var(--app-hover); overflow: hidden; }
+.load .barbg i { display: block; height: 100%; background: var(--accent); opacity: .7; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 12px; }
+.two .card { overflow-x: auto; }
+
+/* Map of the four screens */
+.map { display: grid; grid-template-columns: auto 1fr 1fr; gap: 10px; align-items: stretch; }
+.map .hd { font: 500 .75rem var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); align-self: end; padding: 0 4px; }
+.map .rh { font-weight: 600; align-self: center; padding-right: 8px; display: flex; gap: 6px; align-items: center; }
+.cell { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.cell:hover { border-color: var(--accent); }
+.cell b { display: block; margin-bottom: 2px; }
+.cell span { color: var(--muted); font-size: .88rem; }
+
+/* Option cards */
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.opt { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.opt.pick { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.opt h3 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.opt p { color: var(--muted); font-size: .9rem; }
+.opt .pc { font-size: .86rem; display: grid; grid-template-columns: 16px 1fr; gap: 2px 6px; }
+.opt .pc .y { color: var(--good); font-weight: 700; }
+.opt .pc .x { color: var(--bad); font-weight: 700; }
+.wf { background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 6px; height: 150px; padding: 8px; display: grid; gap: 5px; font: 10px/1.2 var(--f-app); color: var(--app-muted); overflow: hidden; }
+.wf .blk { background: var(--app-card); border: 1px solid var(--app-border); border-radius: 4px; padding: 3px 5px; min-height: 0; }
+.wf .acc { background: var(--accent); color: #fff; border-color: var(--accent); }
+.wf .accs { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.wf .amb { background: var(--b-soft); border-color: var(--b); }
+.wf .sl { background: var(--a-soft); border-color: var(--a); }
+.wf .line { height: 4px; border-radius: 2px; background: var(--app-border); }
+
+/* Home */
+.home-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.pc-card { padding: 14px; display: flex; flex-direction: column; gap: 10px; cursor: pointer; }
+.pc-card:hover { border-color: var(--accent); }
+.pc-top { display: flex; align-items: flex-start; gap: 8px; }
+.pc-top h4 { margin: 0; font-size: 1rem; }
+.pc-top small { color: var(--app-muted); display: block; font-size: .78rem; }
+.status { margin-left: auto; font-size: .74rem; font-weight: 600; padding: 2px 8px; border-radius: 9px; white-space: nowrap; }
+.status.ok { color: var(--good); background: var(--good-soft); }
+.status.old { color: var(--b-ink); background: var(--b-soft); }
+.status.none { color: var(--app-muted); background: var(--app-hover); }
+.mini { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 6px 0; border-top: 1px solid var(--app-border); border-bottom: 1px solid var(--app-border); }
+.mini .mr { position: relative; height: 7px; }
+.mini .mr i { position: absolute; top: 0; height: 7px; border-radius: 3px; }
+.mini .mr b { position: absolute; top: -1px; width: 7px; height: 7px; transform: rotate(45deg); background: var(--app-ink); }
+.pc-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: .82rem; }
+.pc-facts span { color: var(--app-muted); display: block; font-size: .74rem; }
+.pc-facts strong { font-variant-numeric: tabular-nums; }
+.pc-foot { display: flex; gap: 8px; align-items: center; font-size: .78rem; color: var(--app-muted); }
+.newcard { border: 1.5px dashed var(--app-border); border-radius: 10px; display: grid; place-items: center; color: var(--app-muted); min-height: 230px; font-weight: 600; }
+
+.qs { counter-reset: q; display: flex; flex-direction: column; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.qs li { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px 12px 48px; position: relative; }
+.qs li::before { counter-increment: q; content: counter(q); position: absolute; left: 14px; top: 12px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-ink); font: 600 .78rem/22px var(--f-mono); text-align: center; }
+.qs b { display: block; }
+.qs span { color: var(--muted); font-size: .92rem; }
+table.moves { border-collapse: collapse; width: 100%; font-size: .92rem; }
+table.moves th, table.moves td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.moves th { font: 500 .72rem var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.hint-line { color: var(--muted); font-size: .9rem; display: flex; gap: 14px; flex-wrap: wrap; }
+
+@media (max-width: 720px) {
+  h1 { font-size: 1.7rem; }
+  .map { grid-template-columns: 1fr; }
+  .map .hd { display: none; }
+}
+</style>
+
+<div class="wrap">
+  <header class="col">
+    <p class="eyebrow">Team Planner · design proposal · 3 Oct 2026</p>
+    <h1 style="margin-top:10px">Plan page: Base and Compare</h1>
+    <p class="lead">One plan page with two modes and two sections. Base mode plans one situation. Compare mode puts an editable B next to a read-only A and plans both. Every other control either moves into one of these four screens or goes away.</p>
+  </header>
+
+  <div class="glance">
+    <div><b>A and B in one timeline</b><span>Each team lane is split into A above B, so the two sit a few pixels apart instead of in separate panes.</span></div>
+    <div><b>No tabs</b><span>A two-step bar, Input → Plan, with the Plan button on the seam between them.</span></div>
+    <div><b>Mode switch in the title row</b><span>Base | Compare, next to the plan name. B keeps its edits when you leave Compare.</span></div>
+    <div><b>A is slate, B is amber</b><span>The same two colours mark A and B on every input, chip, pane and tooltip.</span></div>
+  </div>
+
+  <!-- ===================== PROTOTYPE ===================== -->
+  <section class="doc" id="proto">
+    <div class="col">
+      <h2>Clickable prototype</h2>
+      <p class="sub">Everything in the frame works. Switch <b>Base / Compare</b>, click <b>Input</b> or <b>Plan</b>, flip <b>A / B</b>, and hover the timelines in Compare. The data is your "Sample: Q4 roadmap". B is an example change: Dev 2 → 3 people, higher max people on two tasks, Reporting dashboards raised to P1, and a deadline on Billing integration. Both plans are computed in the page with the app's staffing rule, using the start order without the solver, so the numbers hang together but won't match the app exactly.</p>
+    </div>
+    <div class="scroller"><div class="frame" id="frame">
+      <nav class="rail" aria-hidden="true"><i class="logo"></i><i></i><i></i><i></i></nav>
+      <div class="app" id="app"></div>
+    </div></div>
+    <p class="hint-line"><span>The sidebar is shown collapsed and is out of scope.</span><span>In Compare, Input, hold <kbd>Alt</kbd> to peek at A while editing B.</span></p>
+  </section>
+
+  <!-- ===================== MAP ===================== -->
+  <section class="doc">
+    <div class="col">
+      <h2>Four screens, nothing else</h2>
+      <p class="sub">Each cell opens that screen in the prototype above.</p>
+    </div>
+    <div class="map">
+      <span></span><span class="hd">1 · Input</span><span class="hd">2 · Plan</span>
+      <span class="rh">Base</span>
+      <button class="cell" data-go="base,input"><b>Edit the plan</b><span>Start date and parallel share, then teams, projects and tasks.</span></button>
+      <button class="cell" data-go="base,plan"><b>Read the plan</b><span>Summary cards, then the timeline with team load at its bottom, then the Projects and Deadlines tables.</span></button>
+      <span class="rh">Compare <span class="ab a">A</span><span class="ab b">B</span></span>
+      <button class="cell" data-go="compare,input"><b>Edit B, look at A</b><span>A/B switch with a lock on A. In B, teams, people per task and project priority, deadline and not-before can change. Changed cells are amber and show A's value.</span></button>
+      <button class="cell" data-go="compare,plan"><b>Compare the plans</b><span>The same screen as Base. Cards show A → B, every team lane shows A above B, and the tables get A and B columns.</span></button>
+    </div>
+  </section>
+
+  <!-- ===================== CONSISTENCY ===================== -->
+  <section class="doc">
+    <div class="col">
+      <h2>Compare is Base plus A/B</h2>
+      <p class="sub">Both modes use the same screens, in the same order, with the same controls. Compare only adds what you need to read two plans at once.</p>
+    </div>
+    <div class="scroller"><table class="moves">
+      <thead><tr><th>Part</th><th>Both modes</th><th>Compare adds</th></tr></thead>
+      <tbody>
+        <tr><td>Title row and step bar</td><td>Plan name, Base | Compare, Saved, undo/redo. Input → Plan with the Plan / Stop button on the seam.</td><td>The button reads "Plan A &amp; B"</td></tr>
+        <tr><td>Input</td><td>Settings line, Teams beside Projects, Tasks full width with search, collapse and shortcut icons</td><td>A/B switch with a change count, amber changed cells showing A's value, "Only changed rows", Reset B, locks on what B can't change</td></tr>
+        <tr><td>Summary cards</td><td>Everything done · Deadlines met · Busiest team · Project finish chart</td><td>Each card shows A → B with the change. The chart shows an A dot and a B dot per project.</td></tr>
+        <tr><td>Timeline toolbar</td><td>By project / By team · search icon · Projects only · Month / Quarter / All · full screen</td><td>Paired / Overlay · Only moved tasks</td></tr>
+        <tr><td>Legend</td><td>People on it · waiting or paused · deadline</td><td>A upper line · B lower line</td></tr>
+        <tr><td>Timeline rows</td><td>Project rows with a collapse arrow, priority and "done" date. Task rows with team lanes in fixed order, task bands, team separators. Team load at the bottom.</td><td>Each lane split into A above B. A change badge next to names. "P2 → P1" where B changes priority. A's moved deadline is faded.</td></tr>
+        <tr><td>Hover</td><td>Row highlight, date line, tooltip with dates and people per team</td><td>The tooltip becomes an A/B table with the change</td></tr>
+        <tr><td>Tables below</td><td>Projects (priority, start, done) · Deadlines (due, on time or late)</td><td>Done A and Done B columns with the change, and Due A and Due B</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <!-- ===================== DECISION 1 ===================== -->
+  <section class="doc">
+    <div class="col">
+      <p class="eyebrow">Decision 1</p>
+      <h2>How to move between Input and Plan</h2>
+      <p class="sub">You asked for something other than tabs: a small side nav or a top separator. Here are three ways to do it.</p>
+    </div>
+    <div class="opts">
+      <div class="opt pick">
+        <h3>A · Step bar with the Plan button on the seam <span class="rec">Recommended</span></h3>
+        <div class="wf" style="grid-template-rows:auto auto 1fr">
+          <div style="display:grid;grid-template-columns:1fr auto 1fr;gap:6px;align-items:center">
+            <div class="blk accs">1 Input</div><div class="blk acc"><i data-ic="play"></i> Plan</div><div class="blk" style="text-align:right">2 Plan <i data-ic="checkCircle"></i></div>
+          </div>
+          <div class="line"></div>
+          <div style="display:grid;grid-template-columns:1fr 2fr;gap:5px"><div class="blk">Teams</div><div class="blk">Projects</div><div class="blk" style="grid-column:1/-1;height:52px">Tasks</div></div>
+        </div>
+        <p>Two steps, Input and Plan, with the Plan button between them. Planning moves you to step 2. The Plan step has one status icon: up to date, out of date, or planning.</p>
+        <div class="pc"><span class="y">+</span><span>Reads as a flow: enter, plan, read.</span><span class="y">+</span><span>The status icon replaces "Planned x ago" and the out-of-date banner.</span><span class="y">+</span><span>Uses full width, so no second sidebar next to yours.</span><span class="x">−</span><span>Takes about 44 px of height.</span></div>
+      </div>
+      <div class="opt">
+        <h3>B · Slim in-page rail</h3>
+        <div class="wf" style="grid-template-columns:44px 1fr">
+          <div style="display:grid;grid-template-rows:auto auto 1fr auto;gap:5px"><div class="blk accs">Input</div><div class="blk">Plan</div><span></span><div class="blk acc"><i data-ic="play"></i></div></div>
+          <div style="display:grid;grid-template-columns:1fr 2fr;gap:5px;grid-auto-rows:min-content"><div class="blk">Teams</div><div class="blk">Projects</div><div class="blk" style="grid-column:1/-1;height:96px">Tasks</div></div>
+        </div>
+        <p>A 56 px icon rail inside the page, with Input above Plan and the Plan button pinned to the bottom.</p>
+        <div class="pc"><span class="y">+</span><span>No vertical space used.</span><span class="x">−</span><span>Next to your app sidebar it becomes two sidebars. You plan to rework that sidebar anyway.</span><span class="x">−</span><span>Little room for status text.</span></div>
+      </div>
+      <div class="opt">
+        <h3>C · One long page with a sticky divider</h3>
+        <div class="wf" style="grid-template-rows:auto 1fr auto 1fr">
+          <div class="blk accs">Input</div>
+          <div style="display:grid;grid-template-columns:1fr 2fr;gap:5px"><div class="blk">Teams</div><div class="blk">Projects</div></div>
+          <div class="blk acc" style="text-align:center"><i data-ic="play"></i> Plan</div>
+          <div class="blk">Timeline…</div>
+        </div>
+        <p>Input on top and the plan below, split by a sticky divider that holds the Plan button.</p>
+        <div class="pc"><span class="y">+</span><span>Nothing hidden. You can scroll from a cell to its effect.</span><span class="x">−</span><span>With 15+ tasks the plan sits a long scroll away.</span><span class="x">−</span><span>The timeline and the tasks grid both want full height.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DECISION 2 ===================== -->
+  <section class="doc">
+    <div class="col">
+      <p class="eyebrow">Decision 2</p>
+      <h2>Where teams, projects and tasks go on Input</h2>
+      <p class="sub">The tasks grid is the widest and tallest part. Each team adds two columns. Teams and projects are short lists that you rarely change once set.</p>
+    </div>
+    <div class="opts">
+      <div class="opt pick">
+        <h3>1 · Short lists on top, tasks full width <span class="rec">Recommended</span></h3>
+        <div class="wf" style="grid-template-rows:auto auto 1fr">
+          <div class="blk" style="border-style:dashed">Starts 2 Oct 2026 · Parallel 80%</div>
+          <div style="display:grid;grid-template-columns:1fr 2fr;gap:5px"><div class="blk" style="height:34px">Teams</div><div class="blk" style="height:34px">Projects</div></div>
+          <div class="blk">Tasks <i data-ic="search"></i> <i data-ic="info"></i> <i data-ic="keyboard"></i></div>
+        </div>
+        <p>Close to today's layout, but tidier. The settings become one quiet line. Help text moves behind <i data-ic="info"></i> icons and the shortcuts line behind a <i data-ic="keyboard"></i> icon. Tasks get a toolbar and a sticky header.</p>
+        <div class="pc"><span class="y">+</span><span>Smallest change, and everything stays visible.</span><span class="y">+</span><span>Tasks keep the full width for team columns.</span><span class="x">−</span><span>You still scroll past teams and projects to reach tasks.</span></div>
+      </div>
+      <div class="opt">
+        <h3>2 · Side column and tasks</h3>
+        <div class="wf" style="grid-template-columns:1fr 2.2fr">
+          <div style="display:grid;gap:5px;grid-auto-rows:min-content"><div class="blk" style="border-style:dashed">Settings</div><div class="blk" style="height:34px">Teams</div><div class="blk" style="height:46px">Projects</div></div>
+          <div class="blk">Tasks (own scroll)</div>
+        </div>
+        <p>A 360 px column holds settings, teams and projects. Tasks fill the rest at full height and scroll inside.</p>
+        <div class="pc"><span class="y">+</span><span>Everything on one screen, with no page scroll.</span><span class="x">−</span><span>With 3+ teams the tasks grid gets cramped and scrolls sideways.</span><span class="x">−</span><span>The projects grid (4 columns) is tight at 360 px.</span></div>
+      </div>
+      <div class="opt">
+        <h3>3 · Tasks first, lists as chips</h3>
+        <div class="wf" style="grid-template-rows:auto 1fr">
+          <div style="display:flex;gap:4px;flex-wrap:wrap"><span class="blk">Dev 2</span><span class="blk">PO 3</span><span class="blk">QA 1</span><span class="blk"><i data-ic="plus"></i></span><span class="blk" style="margin-left:6px">P1 Portal</span><span class="blk">P2 Billing</span><span class="blk">…</span></div>
+          <div class="blk">Tasks</div>
+        </div>
+        <p>Teams and projects shrink to chip rows. Click a chip to edit it in a popover. The page is mostly the tasks grid.</p>
+        <div class="pc"><span class="y">+</span><span>The cleanest page.</span><span class="x">−</span><span>Loses spreadsheet editing and Excel paste for teams and projects.</span><span class="x">−</span><span>Deadlines and "not before" end up hidden.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DECISION 3 ===================== -->
+  <section class="doc">
+    <div class="col">
+      <p class="eyebrow">Decision 3</p>
+      <h2>How Compare shows the two plans</h2>
+      <p class="sub">Today's compare view puts two full timelines in separate panes, each with its own scroll and team load. The same task ends up half a screen away from itself. The paired timeline keeps all the same information in one scroll. Both views are in the prototype under Compare, Plan.</p>
+    </div>
+    <div class="opts">
+      <div class="opt pick">
+        <h3>Paired lanes <span class="rec">Recommended</span></h3>
+        <p>One timeline. Every task keeps a lane for each team working on it, and each lane is split in two: A above (faded) and B below (solid, on an amber tint). Team load sits at the bottom, with A as a dashed line and B as a filled area.</p>
+        <div class="pc"><span class="y">+</span><span>The same task, team and day line up vertically with no eye jump between panes.</span><span class="y">+</span><span>Keeps everything from today: people per team over time, waits and pauses, deadlines, team load.</span><span class="x">−</span><span>Rows are about twice as tall as in Base.</span></div>
+      </div>
+      <div class="opt">
+        <h3>Overlay</h3>
+        <p>One bar per task: A as a dashed outline, B solid, with the change in days next to the name.</p>
+        <div class="pc"><span class="y">+</span><span>Quickest way to see what moved.</span><span class="x">−</span><span>Task spans only. Team lanes, people and waits are in the tooltip.</span></div>
+      </div>
+    </div>
+    <div class="scroller"><table class="moves">
+      <thead><tr><th>Today's compare view</th><th>Paired view</th></tr></thead>
+      <tbody>
+        <tr><td>Two panes, two scrollbars, a drag handle between them</td><td>One scroll. A and B are 2 px apart on every team lane.</td></tr>
+        <tr><td>Every task row lists every team, with greyed lanes for teams that don't work on it</td><td>Only teams with work on the task get a lane, in a fixed team order with task bands. Same in Base. See "Timeline rows" below.</td></tr>
+        <tr><td>"1 person", "2 people", "waits 35 d", "paused 6 d" printed in the bars</td><td>A number in the bar only when 2 or more people. Waits and pauses are hatched. Exact people and days are in the tooltip as an A/B table.</td></tr>
+        <tr><td>Red and green outlines around tasks, plus "+1 d" badges</td><td>One badge next to the name, green when B is earlier and red when later. No outlines.</td></tr>
+        <tr><td>Team load collapsed at the bottom of each pane</td><td>One Team load section: per team, A's dashed line over B's filled area, team size and busy share A → B.</td></tr>
+        <tr><td>"Current" and "Scenario" headers with "Done by" and "+56 d"</td><td>Removed. The score cards above the timeline say it once.</td></tr>
+        <tr><td>"Find a task or project" field</td><td>A search icon. The field opens on click or <kbd>/</kbd> and closes with <kbd>Esc</kbd>.</td></tr>
+        <tr><td>Overview strip above each timeline</td><td>Replaced by <b>Projects only</b> and a chevron on each project row</td></tr>
+        <tr><td>Hover and click to trace what a task waits for, double-click to zoom</td><td>Kept as they are.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <!-- ===================== LANES ===================== -->
+  <section class="doc">
+    <div class="col">
+      <p class="eyebrow">Timeline rows</p>
+      <h2>Readable rows when tasks have one, two or three team lanes</h2>
+      <p class="sub">Empty lanes kept every row the same shape, but they cost space and noise. Without them, these five rules keep mixed rows easy to read. All of them are in the prototype's timelines.</p>
+    </div>
+    <div class="opts">
+      <div class="opt pick">
+        <h3>What keeps rows readable <span class="rec">Recommended</span></h3>
+        <ul class="plain" style="font-size:.9rem">
+          <li><b>Fixed team order.</b> Teams always appear in the same order, Dev, PO, QA, so a one-lane row just leaves the others out.</li>
+          <li><b>A label on every lane.</b> The team name sits next to its lane, right-aligned in the label column, so you never count lanes.</li>
+          <li><b>Task bands.</b> Every other task gets a light background, so a tall row and a short row each read as one block.</li>
+          <li><b>Team separators.</b> A dotted line between teams inside a task.</li>
+          <li><b>A minimum row height</b>, so one-lane tasks don't look squashed next to three-lane ones.</li>
+        </ul>
+      </div>
+      <div class="opt">
+        <h3>Considered and dropped</h3>
+        <div class="pc">
+          <span class="x">−</span><span><b>Same height for every row</b>, with lanes centred. Brings back the empty space you have today.</span>
+          <span class="x">−</span><span><b>Colour bars by team.</b> Clashes with project colours, which the timeline, overview and home cards rely on.</span>
+          <span class="x">−</span><span><b>One merged lane with stacked people.</b> Loses which team waits, which is the main reason to read lanes at all.</span>
+        </div>
+      </div>
+      <div class="opt">
+        <h3>Projects only, instead of the overview strip</h3>
+        <p><b>Projects only</b> in the timeline toolbar folds every project to its summary bar (A and B paired in Compare). The chevron on a project row opens one project at a time, and opening one while in Projects only keeps the others folded. The overview strip goes.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== HOME ===================== -->
+  <section class="doc">
+    <div class="col">
+      <p class="eyebrow">Home page</p>
+      <h2>All plans, with their latest result</h2>
+      <p class="sub">Replaces the three-step intro. Each card shows a mini timeline of the latest plan, one bar per project in priority order, with ◆ for deadlines. The figures below come from your two plans' latest runs.</p>
+    </div>
+    <div class="scroller"><div class="frame">
+      <nav class="rail" aria-hidden="true"><i class="logo"></i><i></i><i></i><i></i></nav>
+      <div class="app" id="home"></div>
+    </div></div>
+    <div class="opts">
+      <div class="opt pick"><h3>Cards with a mini timeline <span class="rec">Recommended</span></h3><p>Suits a handful to a few dozen plans. You can tell plans apart from the shape of the timeline alone.</p></div>
+      <div class="opt"><h3>Table</h3><p>Name · Done by · Deadlines · Status · Compare · Updated, sortable. Suits many plans. Could be a list/grid switch later.</p></div>
+      <div class="opt"><h3>Needs a backend change</h3><p>The plans list only returns counts today. It would also need each plan's latest run: end date, deadlines met/total, out of date, and project start/finish for the mini timeline. B's end date too, if one exists.</p></div>
+    </div>
+  </section>
+
+  <!-- ===================== MOVES ===================== -->
+  <section class="doc">
+    <div class="col">
+      <h2>Where today's controls go</h2>
+    </div>
+    <div class="scroller"><table class="moves">
+      <thead><tr><th>Today</th><th>Proposed</th></tr></thead>
+      <tbody>
+        <tr><td>Setup / Timeline / Scenario tabs</td><td>Base | Compare switch in the title row, plus the Input → Plan step bar</td></tr>
+        <tr><td>"Plan starts" and "Parallel by default" row under the title</td><td>One settings line at the top of Input, in both modes (read-only in Compare)</td></tr>
+        <tr><td>Long "person-days / max people / parallel" paragraph</td><td><i data-ic="info"></i> popover in the Tasks header, plus the column-header tooltips you have today</td></tr>
+        <tr><td>Keyboard-shortcut line under the tasks grid</td><td><i data-ic="keyboard"></i> popover in the Tasks header</td></tr>
+        <tr><td>Big "Changes aren't saved until…" box</td><td>A count badge on the Input step, only when there are problems. Click it to list them and jump to each cell.</td></tr>
+        <tr><td>KPI pills, "Planned x ago", stale banner</td><td>One status icon on the Plan step (up to date, out of date, planning), with the detail in its tooltip. The KPI pills become the four summary cards at the top of Plan, the same in both modes.</td></tr>
+        <tr><td>Scenario's Setup / Compare toggle</td><td>Gone. Compare uses the same Input / Plan steps.</td></tr>
+        <tr><td>"Plan both"</td><td>"Plan A &amp; B" on the seam. It skips a side that is already up to date.</td></tr>
+        <tr><td>Stop button next to Plan</td><td>While planning, the Plan button turns into <b>Stop</b> with the seconds so far. Stopping keeps the best plan found. Works in both modes.</td></tr>
+        <tr><td>"Find a task or project" field in the timeline</td><td>A search icon that opens the field</td></tr>
+        <tr><td>Compare "Details" drawer</td><td>Removed. The hover tooltip shows each task's A/B table and the project finish chart covers projects.</td></tr>
+        <tr><td>Full screen in Compare (F)</td><td>Kept, as an icon in the timeline toolbar</td></tr>
+        <tr><td>Names: plan / "scenario" (alternative)</td><td>In the UI: plan · Base · Compare · A · B. "Alternative" goes away.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <!-- ===================== DECISIONS ===================== -->
+  <section class="doc">
+    <div class="col">
+      <h2>Decided</h2>
+    </div>
+    <div class="scroller"><table class="moves">
+      <thead><tr><th>Question</th><th>Decision</th></tr></thead>
+      <tbody>
+        <tr><td>What may B change?</td><td>Teams and people, each task's person-days and max people, and each project's priority, deadline and not-before. Projects and tasks themselves stay fixed: no adding, removing, renaming or reordering, and the same "waits for".</td></tr>
+        <tr><td>"Make B the base" button</td><td>No</td></tr>
+        <tr><td>Section switch, Input layout, Compare view, Home</td><td>Step bar · lists on top with tasks full width · Paired lanes · cards</td></tr>
+        <tr><td>Jump to the Plan step when planning finishes</td><td>Yes</td></tr>
+        <tr><td>Details drawer in Compare</td><td>No</td></tr>
+        <tr><td>Projects and deadlines tables under the Base timeline</td><td>Keep</td></tr>
+        <tr><td>Empty team lanes</td><td>Drop in both modes, using the row rules above</td></tr>
+        <tr><td>Overview strip</td><td>Replaced by Projects only and per-project collapse</td></tr>
+        <tr><td>Base and Compare</td><td>Same layout and controls. Compare only adds A/B (see "Compare is Base plus A/B").</td></tr>
+        <tr><td>Task deadlines in B</td><td>Editable, the same as project deadlines</td></tr>
+        <tr><td>Start date and default parallel share in B</td><td>Locked to A</td></tr>
+        <tr><td>Each task's own parallel share in B</td><td>Locked to A</td></tr>
+      </tbody>
+    </table></div>
+    <div class="col" style="margin-top:8px">
+      <h3>Backend change for B</h3>
+      <p class="sub" style="margin-top:6px">Today the server copies A's projects and tasks over B on every read, save and plan. After this change it copies only names, order and structure: projects, tasks and "waits for". Priority, deadline and not-before become B's own fields, the same way teams and person-days already are. The change counter and the amber cells in B count these fields too.</p>
+    </div>
+  </section>
+
+</div>
+
+<div class="tip" id="tip" hidden></div>
+
+<script>
+(() => {
+  // ---------- data: "Sample: Q4 roadmap" ----------
+  const START = new Date(2026, 9, 2);
+  const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const WD = []; { const d = new Date(START); for (let n = 0; n < 400; n++) { WD.push(new Date(d)); do { d.setDate(d.getDate() + 1); } while (d.getDay() === 0 || d.getDay() === 6); } }
+  const wd = n => WD[n];
+  const dayOf = (y, m, dd) => { const t = new Date(y, m, dd); return WD.findIndex(d => d >= t); };
+  const fd = (n, y = true) => { const d = wd(n); return `${d.getDate()} ${MON[d.getMonth()]}${y ? ' ' + d.getFullYear() : ''}`; };
+  const TEAMN = ['Dev', 'PO', 'QA'];
+  const CAP = { a: { Dev: 2, PO: 3, QA: 1 }, b: { Dev: 3, PO: 3, QA: 1 } };
+  const P = [
+    { id: 'p1', name: 'Customer portal relaunch', pr: 1, color: '#2563eb', dl: dayOf(2027, 2, 1), ns: 0, dlText: '1 Mar 2027', nsText: '' },
+    { id: 'p2', name: 'Billing integration', pr: 2, color: '#16a34a', dl: null, ns: 0, dlText: '', nsText: '', dlB: dayOf(2027, 0, 15), dlTextB: '15 Jan 2027' },
+    { id: 'p3', name: 'Reporting dashboards', pr: 2, color: '#d97706', dl: null, ns: dayOf(2026, 10, 2), dlText: '', nsText: '2 Nov 2026', prB: 1 },
+    { id: 'p4', name: 'Internal tooling cleanup', pr: 3, color: '#7c3aed', dl: null, ns: 0, dlText: '', nsText: '' },
+  ];
+  /** A project field as A or B has it (B's own value when it has one). */
+  const pv = (p, side, k) => (side === 'b' && p[k + 'B'] !== undefined ? p[k + 'B'] : p[k]);
+  const pChanged = (p, k) => p[k + 'B'] !== undefined && p[k + 'B'] !== p[k];
+  // d: team -> [person-days, max people]; chg: B's max people where it differs from A
+  const T = [
+    { p: 'p1', n: 'Discovery & specs', d: { Dev: [3, 1], PO: [8, 1] }, w: [] },
+    { p: 'p1', n: 'UX & API design', d: { Dev: [10, 1], PO: [4, 1] }, w: ['Discovery & specs'] },
+    { p: 'p1', n: 'Frontend build', d: { Dev: [30, 2], PO: [3, 1] }, w: ['UX & API design'], chg: { Dev: 3 } },
+    { p: 'p1', n: 'Backend endpoints', d: { Dev: [20, 1] }, w: ['UX & API design'] },
+    { p: 'p1', n: 'QA & acceptance', d: { Dev: [4, 1], PO: [4, 1], QA: [10, 1] }, w: ['Frontend build', 'Backend endpoints'] },
+    { p: 'p1', n: 'Go-live', d: { Dev: [2, 1], PO: [1, 1] }, w: ['QA & acceptance'] },
+    { p: 'p2', n: 'Requirements', d: { PO: [6, 1] }, w: [] },
+    { p: 'p2', n: 'Payment provider integration', d: { Dev: [25, 1] }, w: ['Requirements'], chg: { Dev: 2 } },
+    { p: 'p2', n: 'Invoice templates', d: { Dev: [8, 1], PO: [2, 1] }, w: ['Requirements'] },
+    { p: 'p2', n: 'Billing tests', d: { Dev: [3, 1], QA: [8, 1] }, w: ['Payment provider integration', 'Invoice templates'] },
+    { p: 'p3', n: 'Reporting data model', d: { Dev: [12, 1], PO: [3, 1] }, w: [] },
+    { p: 'p3', n: 'Dashboards', d: { Dev: [15, 1], PO: [3, 1] }, w: ['Reporting data model', 'Backend endpoints'] },
+    { p: 'p3', n: 'Stakeholder review', d: { PO: [3, 1], QA: [4, 1] }, w: ['Dashboards'] },
+    { p: 'p4', n: 'CI pipeline cleanup', d: { Dev: [10, 1] }, w: [] },
+    { p: 'p4', n: 'Docs refresh', d: { Dev: [4, 1], PO: [2, 1] }, w: [] },
+  ];
+
+  /** The app's staffing rule in miniature: whole people go to ready tasks in order, 80% parallel share. */
+  function simulate(side) {
+    const cap = CAP[side], PAR = 0.8, N = T.length;
+    const idx = new Map(T.map((t, i) => [t.n, i]));
+    const rem = T.map(t => Object.fromEntries(Object.entries(t.d).map(([g, [pd]]) => [g, pd])));
+    const ready = Array(N).fill(null), end = Array(N).fill(null), first = Array(N).fill(null), last = Array(N).fill(null);
+    const log = T.map(() => ({})), load = Object.fromEntries(TEAMN.map(g => [g, []]));
+    const prOf = i => pv(P.find(p => p.id === T[i].p), side, 'pr');
+    const order = T.map((t, i) => i).sort((x, y) => prOf(x) - prOf(y) || x - y);
+    for (let day = 0; day < 380 && end.some(e => e === null); day++) {
+      T.forEach((t, i) => {
+        const ns = pv(P.find(p => p.id === t.p), side, 'ns');
+        if (ready[i] === null && day >= ns && t.w.every(n => end[idx.get(n)] !== null && end[idx.get(n)] < day)) ready[i] = day;
+      });
+      for (const g of TEAMN) {
+        let free = cap[g]; load[g][day] = 0;
+        order.forEach(i => {
+          const t = T[i];
+          if (ready[i] === null || end[i] !== null || !(rem[i][g] > 1e-9) || free <= 0) return;
+          const c = Math.min(side === 'b' && t.chg?.[g] ? t.chg[g] : t.d[g][1], free);
+          free -= c; load[g][day] += c;
+          rem[i][g] -= c / (PAR + c * (1 - PAR));
+          (log[i][g] ||= []).push([day, c]);
+          if (first[i] === null) first[i] = day;
+          last[i] = day;
+        });
+      }
+      T.forEach((t, i) => { if (ready[i] !== null && end[i] === null && Object.values(rem[i]).every(r => r <= 1e-9)) end[i] = last[i]; });
+    }
+    const tasks = T.map((t, i) => {
+      const lanes = {};
+      for (const g of Object.keys(t.d)) {
+        const segs = [];
+        for (const [d, c] of log[i][g] || []) {
+          const s = segs[segs.length - 1];
+          if (s && s.t === d - 1 && s.n === c) s.t = d; else segs.push({ f: d, t: d, n: c });
+        }
+        const waits = [];
+        let from = ready[i];
+        for (const s of segs) { if (s.f > from) waits.push({ f: from, t: s.f - 1, kind: from === ready[i] ? 'waits' : 'paused' }); from = s.t + 1; }
+        lanes[g] = { segs, waits, people: Math.max(0, ...segs.map(s => s.n)), wait: waits.reduce((a, w) => a + w.t - w.f + 1, 0) };
+      }
+      return { s: first[i], e: end[i], lanes };
+    });
+    const endAll = Math.max(...tasks.map(t => t.e));
+    const busy = Object.fromEntries(TEAMN.map(g => [g, Math.round(load[g].slice(0, endAll + 1).reduce((a, b) => a + b, 0) / (cap[g] * (endAll + 1)) * 100)]));
+    return { tasks, load, endAll, busy };
+  }
+  const RES = { a: simulate('a'), b: simulate('b') };
+  const endA = RES.a.endAll, endB = RES.b.endAll;
+  const DAYS = Math.max(endA, endB, ...P.flatMap(p => [pv(p, 'a', 'dl') ?? 0, pv(p, 'b', 'dl') ?? 0])) + 6;
+  /** [met, total] project deadlines. */
+  const dlMet = side => { const ds = P.filter(p => pv(p, side, 'dl') != null); return [ds.filter(p => span(p, side)[1] <= pv(p, side, 'dl')).length, ds.length]; };
+  const dlText = side => { const [m, n] = dlMet(side); return n ? `${m} of ${n} met` : 'none set'; };
+  const pct = n => (n / DAYS * 100).toFixed(3) + '%';
+  const span = (p, side) => { const ts = T.map((t, i) => [t, RES[side].tasks[i]]).filter(([t]) => t.p === p.id); return [Math.min(...ts.map(x => x[1].s)), Math.max(...ts.map(x => x[1].e))]; };
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const delta = (a, b) => b - a;
+  const dTag = (d, long) => !d ? '' : `<span class="tag ${d < 0 ? 'good' : 'bad'}">${d < 0 ? '−' : '+'}${Math.abs(d)} ${long ? 'working days ' + (d < 0 ? 'earlier' : 'later') : 'd'}</span>`;
+  const busiest = TEAMN.reduce((m, g) => (RES.a.busy[g] > RES.a.busy[m] ? g : m), TEAMN[0]);
+  const ticks = (() => { const out = []; for (let n = 1; n <= DAYS; n++) if (wd(n).getMonth() !== wd(n - 1).getMonth()) out.push({ n, l: MON[wd(n).getMonth()] + (wd(n).getMonth() === 0 ? ' ' + wd(n).getFullYear() : '') }); return out; })();
+
+  const ICONS = {
+    lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    checkCircle: '<circle cx="12" cy="12" r="10"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+    redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
+    play: '<path d="M7 4v16l13-8z"/>',
+    plus: '<path d="M5 12h14M12 5v14"/>',
+    expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+    keyboard: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M7 15h10"/>',
+    reset: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+    stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    collapse: '<path d="m7 20 5-5 5 5M7 4l5 5 5-5"/>',
+    expandRows: '<path d="m7 15 5 5 5-5M7 9l5-5 5 5"/>',
+    chevDown: '<path d="m6 9 6 6 6-6"/>',
+    chevRight: '<path d="m9 6 6 6-6 6"/>',
+  };
+  const ic = (n, cls = '', title = '') => `<span class="ic ${n === 'play' || n === 'stop' ? 'fill' : ''} ${cls}"${title ? ` title="${title}"` : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg></span>`;
+  document.querySelectorAll('[data-ic]').forEach(el => { el.outerHTML = ic(el.dataset.ic); });
+
+  // ---------- state ----------
+  const S = { mode: 'base', section: 'input', side: 'b', view: 'stacked', moved: false, planning: false, elapsed: 0, peek: false, searchOpen: false, q: '', loadOpen: true, projOnly: false, collapsed: new Set() };
+  const app = document.getElementById('app');
+  const tip = document.getElementById('tip');
+  let timer = null;
+
+  // ---------- shell ----------
+  function header() {
+    return `<div class="app-head">
+      <span class="pname">Sample: Q4 roadmap</span>
+      <div class="seg" role="group" aria-label="Mode">
+        <button data-mode="base" class="${S.mode === 'base' ? 'on' : ''}">Base</button>
+        <button data-mode="compare" class="${S.mode === 'compare' ? 'on' : ''}">Compare <span class="ab a">A</span><span class="ab b">B</span></button>
+      </div>
+      <span class="spacer"></span>
+      <span class="saved">${ic('check')} Saved</span>
+      <span class="icon-btn" title="Undo">${ic('undo')}</span><span class="icon-btn" title="Redo">${ic('redo')}</span>
+    </div>`;
+  }
+
+  function steps() {
+    const cmp = S.mode === 'compare';
+    const status = S.planning ? '<span class="spin dark" title="Planning…"></span>'
+      : ic('checkCircle', 'st-ok', cmp ? 'A and B are up to date' : 'Up to date');
+    const btn = S.planning
+      ? `<button class="btn stop" data-stop title="Stop and keep the best plan so far">${ic('stop')} Stop <span class="el">${S.elapsed} s</span></button>`
+      : `<button class="btn" data-plan>${ic('play')} ${cmp ? 'Plan A &amp; B' : 'Plan'}</button>`;
+    return `<div class="steps">
+      <button class="stp ${S.section === 'input' ? 'on' : ''}" data-sec="input"><span class="n">1</span><b>Input</b></button>
+      <div class="seam">${btn}</div>
+      <button class="stp plan ${S.section === 'plan' ? 'on' : ''}" data-sec="plan"><span class="n">2</span><b>Plan</b>${status}</button>
+    </div>`;
+  }
+
+  // ---------- input ----------
+  function settings(ro) {
+    return `<div class="settings">
+      <span class="fld">Plan starts <span class="box">${ro ? ic('lock') + ' ' : ''}2 Oct 2026</span></span>
+      <span class="fld">Parallel by default <span class="box">${ro ? ic('lock') + ' ' : ''}80%</span> ${ic('info', '', "How much of a task's work can be split between people")}</span>
+    </div>`;
+  }
+
+  function teamsCard(side) {
+    const cmp = S.mode === 'compare';
+    const rows = TEAMN.map(g => {
+      const a = CAP.a[g], v = CAP[side][g], ch = cmp && side === 'b' && a !== v;
+      return `<tr><td>${g}</td><td class="num ${ch ? 'chg' : ''}">${ch ? `<span class="was">${a}</span>` : ''}${v}</td></tr>`;
+    }).join('');
+    return `<div class="card"><div class="card-h"><h4>Teams</h4></div>
+      <table class="g"><thead><tr><th>Team</th><th style="width:90px">People</th></tr></thead><tbody>${rows}
+      ${side === 'a' && cmp ? '' : `<tr class="add"><td colspan="2">${ic('plus')} Add a team</td></tr>`}</tbody></table></div>`;
+  }
+
+  function projectsCard(side) {
+    const cmp = S.mode === 'compare', ro = cmp;
+    const cell = (p, k, fmt) => {
+      const ch = cmp && side === 'b' && pChanged(p, k);
+      const lockA = cmp && side === 'a';
+      return `<td class="${ch ? 'chg' : ''} ${lockA ? 'locked' : ''}">${ch ? `<span class="was">${fmt(p[k], p, '') || '—'}</span>` : ''}${fmt(pv(p, side, k), p, side === 'b' ? 'B' : '')}</td>`;
+    };
+    const rows = P.map(p => `<tr><td class="${cmp ? 'locked' : ''}"><span class="dot" style="background:${p.color}"></span>${p.name}</td>${cell(p, 'pr', v => `P${v}`)}${cell(p, 'dl', (v, q, b) => (v == null ? '' : q['dlText' + b] || q.dlText))}${cell(p, 'ns', (v, q) => q.nsText)}</tr>`).join('');
+    return `<div class="card"><div class="card-h"><h4>Projects</h4><span class="lock">${cmp ? ic('lock', '', 'Projects follow A. Priority, deadline and not-before can change in B.') : ic('info', '', 'Priority decides who goes first when teams are busy.')}</span></div>
+      <table class="g"><thead><tr><th>Project</th><th>Priority</th><th>Deadline</th><th>Not before</th></tr></thead><tbody>${rows}
+      ${ro ? '' : `<tr class="add"><td colspan="4">${ic('plus')} Add a project</td></tr>`}</tbody></table></div>`;
+  }
+
+  function tasksCard(side) {
+    const cmp = S.mode === 'compare';
+    const show = t => !(S.moved && cmp && side === 'b' && !t.chg);
+    let body = '';
+    for (const p of P) {
+      const ts = T.filter(t => t.p === p.id && show(t));
+      if (!ts.length) continue;
+      body += `<tr class="sec"><td colspan="11"><span class="dot" style="background:${p.color}"></span>${p.name} <span style="font-weight:400;color:var(--app-muted)">P${pv(p, side, 'pr')}</span></td></tr>`;
+      for (const t of ts) {
+        const cells = TEAMN.map(g => {
+          const x = t.d[g];
+          if (!x) return '<td></td><td></td>';
+          const ch = cmp && side === 'b' && t.chg?.[g];
+          return `<td class="num">${x[0]}</td><td class="num ${ch ? 'chg' : ''}">${ch ? `<span class="was">${x[1]}</span>${t.chg[g]}` : x[1]}</td>`;
+        }).join('');
+        body += `<tr><td class="${cmp ? 'locked' : ''}" style="padding-left:24px">${esc(t.n)}</td>${cells}<td class="${cmp ? 'locked' : ''}">${t.w.map(w => `<span class="pill">${esc(w)}</span>`).join('')}</td><td class="dim num">80%</td><td></td></tr>`;
+      }
+      if (!cmp) body += `<tr class="add"><td colspan="11" style="padding-left:24px">${ic('plus')} Add a task</td></tr>`;
+    }
+    const tools = (cmp ? `<label class="toggle"><input type="checkbox" id="onlyChg" ${S.moved ? 'checked' : ''} ${side === 'a' ? 'disabled' : ''}> Only changed rows</label>` : '')
+      + `<span class="icon-btn" title="Search tasks">${ic('search')}</span><span class="icon-btn" title="Collapse all">${ic('collapse')}</span><span class="icon-btn" title="Keyboard shortcuts">${ic('keyboard')}</span>`;
+    return `<div class="card"><div class="card-h"><h4>Tasks</h4>
+      <span class="lock">${cmp ? ic('lock', '', 'Names, order and waits-for follow A') : ic('info', '', 'Person-days: the work for one person alone. Max people: the most people on it at once. Only the parallel share splits between people.')}</span>
+      <span class="tools">${tools}</span></div>
+      <table class="g"><thead>
+        <tr><th rowspan="2">Task</th>${TEAMN.map(g => `<th class="c" colspan="2">${g}</th>`).join('')}<th rowspan="2">Waits for</th><th rowspan="2">Parallel</th><th rowspan="2">Deadline</th></tr>
+        <tr>${TEAMN.map(() => '<th>Person-days</th><th>Max people</th>').join('')}</tr>
+      </thead><tbody>${body}</tbody></table></div>`;
+  }
+
+  const inputBase = () => `${settings(false)}<div class="input-top">${teamsCard('a')}${projectsCard('a')}</div>${tasksCard('a')}`;
+
+  function inputCompare() {
+    const side = S.peek ? 'a' : S.side;
+    return `<div class="abbar">
+        <div class="abseg" role="group" aria-label="Side">
+          <button data-side="a" class="a ${side === 'a' ? 'on' : ''}" title="Read-only. Hold Alt to peek while editing B."><span class="ab a">A</span> Base ${ic('lock')}</button>
+          <button data-side="b" class="b ${side === 'b' ? 'on' : ''}"><span class="ab b">B</span> Alternative <span class="count" title="5 changes from A">5</span></button>
+        </div>
+        <span class="spacer"></span>
+        <button class="btn ghost">${ic('reset')} Reset B</button>
+      </div>
+      <div class="sidewrap ${side}">
+        ${settings(true)}
+        <div class="input-top">${teamsCard(side)}${projectsCard(side)}</div>
+        ${tasksCard(side)}
+      </div>`;
+  }
+
+  // ---------- timeline ----------
+  const LH = 11, PG = 2, TG = 7, PAD = 8, LABW = 290;
+  const matchQ = t => !S.q || t.n.toLowerCase().includes(S.q.toLowerCase());
+  const moved = i => RES.a.tasks[i].s !== RES.b.tasks[i].s || RES.a.tasks[i].e !== RES.b.tasks[i].e;
+
+  function lane(side, ln, color, top, dim) {
+    if (!ln) return `<div class="lane ${side} none" style="top:${top}px"></div>`;
+    const waits = ln.waits.map(w => `<i class="wait" style="left:${pct(w.f)};width:${pct(w.t - w.f + 1)};--c:${color}"></i>`).join('');
+    const segs = ln.segs.map(s => `<i class="sg" style="left:${pct(s.f)};width:${pct(s.t - s.f + 1)};background:${color}">${s.n > 1 && s.t - s.f >= 1 ? s.n : ''}</i>`).join('');
+    return `<div class="lane ${side} ${dim ? 'soft' : ''}" style="top:${top}px">${waits}${segs}</div>`;
+  }
+
+  /** Deadline marks: one per distinct deadline among the sides; A's is faded when B moved it. */
+  function dlMarks(p, sides, cls) {
+    const ds = [...new Set(sides.map(sd => pv(p, sd, 'dl')).filter(d => d != null))];
+    return ds.map(d => `<i class="${cls} ${sides.length > 1 && pv(p, 'b', 'dl') !== d ? 'soft' : ''}" style="left:${pct(d + 1)}"></i>`).join('');
+  }
+
+  function taskRow(t, i, sides, alt) {
+    const p = P.find(x => x.id === t.p);
+    const teams = Object.keys(t.d);
+    const blockH = sides.length * LH + (sides.length - 1) * PG;
+    const h = Math.max(32, PAD * 2 + teams.length * blockH + (teams.length - 1) * TG);
+    const cmp = sides.length > 1;
+    let labels = '', lanes = '';
+    teams.forEach((g, ti) => {
+      const bt = PAD + ti * (blockH + TG);
+      labels += `<span class="lt" style="top:${bt}px;height:${blockH}px">${g}</span>`;
+      if (ti) lanes += `<i class="tsep" style="top:${bt - TG / 2}px"></i>`;
+      sides.forEach((side, si) => {
+        const top = bt + si * (LH + PG);
+        if (cmp) labels += `<i class="tk ${side}" style="top:${top}px"></i>`;
+        lanes += lane(side, RES[side].tasks[i].lanes[g], p.color, top, cmp && side === 'a');
+      });
+    });
+    const dl = dlMarks(p, sides, 'dline');
+    const d = cmp ? delta(RES.a.tasks[i].e, RES.b.tasks[i].e) : 0;
+    const dim = S.moved && cmp && !moved(i);
+    return `<div class="row task ${alt ? 'alt' : ''} ${dim ? 'dim' : ''}" data-k="t${i}">
+      <div class="lab" style="height:${h}px"><span class="hd"><span class="nm" title="${esc(t.n)}">${esc(t.n)}</span>${d ? `<span class="dd">${dTag(d)}</span>` : ''}</span>${labels}</div>
+      <div class="trk" style="height:${h}px">${dl}${lanes}</div></div>`;
+  }
+
+  function projRow(p, sides) {
+    const cmp = sides.length > 1;
+    const n = T.filter(t => t.p === p.id).length;
+    const bars = sides.map((side, si) => {
+      const [s, e] = span(p, side);
+      const top = cmp ? 8 + si * 9 : 10;
+      return `<i class="sum ${cmp && side === 'a' ? 'soft' : ''}" style="left:${pct(s)};width:${pct(e - s + 1)};top:${top}px;height:${cmp ? 6 : 10}px;background:${p.color}"></i>`;
+    }).join('');
+    const [, eA] = span(p, 'a');
+    const eLast = span(p, sides[sides.length - 1])[1];
+    const done = `<span class="done" style="left:calc(${pct(Math.max(eA, eLast) + 1)} + 8px)">done ${fd(eLast, false)}</span>`;
+    const dm = dlMarks(p, sides, 'dm');
+    const d = cmp ? delta(span(p, 'a')[1], span(p, 'b')[1]) : 0;
+    const pr = cmp && pChanged(p, 'pr') ? `P${p.pr} → <b class="prb">P${p.prB}</b>` : `P${p.pr}`;
+    const open = !S.collapsed.has(p.id) && !S.projOnly;
+    return `<div class="row proj" data-k="${p.id}">
+      <div class="lab"><span class="hd"><button class="chev" data-toggle="${p.id}" aria-label="${open ? 'Collapse' : 'Expand'} ${p.name}">${ic(open ? 'chevDown' : 'chevRight')}</button><span class="nm"><span class="dot" style="background:${p.color}"></span>${p.name}</span>${d ? `<span class="dd">${dTag(d)}</span>` : ''}<span class="meta">${pr}</span></span></div>
+      <div class="trk">${bars}${done}${dm}</div></div>`;
+  }
+
+  function loadPath(arr, H, end) {
+    let d = `M0 ${H}`;
+    for (let n = 0; n <= end; n++) { const y = H - (arr[n] || 0); d += ` L${n} ${y} L${n + 1} ${y}`; }
+    return d + ` L${end + 1} ${H} Z`;
+  }
+  function loadRows(sides) {
+    const cmp = sides.length > 1;
+    let h = `<div class="row loadhead"><div class="lab"><button class="lh" data-load>${ic(S.loadOpen ? 'chevDown' : 'chevRight')} Team load</button></div><div class="trk"></div></div>`;
+    if (!S.loadOpen) return h;
+    for (const g of TEAMN) {
+      const H = Math.max(...sides.map(s => CAP[s][g])) + 0.4;
+      const paths = sides.map(side => {
+        const r = RES[side];
+        const cls = cmp ? side : 'base';
+        const capY = H - CAP[side][g];
+        return `<path class="ld ${cls}" d="${loadPath(r.load[g], H, r.endAll)}"/><line class="cap ${cls}" x1="0" x2="${DAYS}" y1="${capY}" y2="${capY}"/>`;
+      }).join('');
+      const capTxt = cmp && CAP.a[g] !== CAP.b[g] ? `${CAP.a[g]} → ${CAP.b[g]} people` : `${CAP.a[g]} ${CAP.a[g] === 1 ? 'person' : 'people'}`;
+      const busy = cmp ? `${RES.a.busy[g]}% → ${RES.b.busy[g]}% busy` : `${RES.a.busy[g]}% busy`;
+      h += `<div class="row tload" data-team="${g}"><div class="lab"><span class="nm">${g}</span><span class="meta">${capTxt}<br>${busy}</span></div>
+        <div class="trk"><svg viewBox="0 0 ${DAYS} ${H}" preserveAspectRatio="none" aria-hidden="true">${paths}</svg></div></div>`;
+    }
+    return h;
+  }
+
+  function overlayRows() {
+    let h = '';
+    for (const p of P) {
+      const [sa, ea] = span(p, 'a'), [sb, eb] = span(p, 'b');
+      const open = !S.collapsed.has(p.id) && !S.projOnly;
+      h += `<div class="row proj ov" data-k="${p.id}"><div class="lab"><span class="hd"><button class="chev" data-toggle="${p.id}" aria-label="${open ? 'Collapse' : 'Expand'} ${p.name}">${ic(open ? 'chevDown' : 'chevRight')}</button><span class="nm"><span class="dot" style="background:${p.color}"></span>${p.name}</span>${dTag(eb - ea) ? `<span class="dd">${dTag(eb - ea)}</span>` : ''}</span></div><div class="trk">
+        <i class="ghostbar" style="left:${pct(sa)};width:${pct(ea - sa + 1)}"></i><i class="sum" style="left:${pct(sb)};width:${pct(eb - sb + 1)};top:11px;height:8px;background:${p.color}"></i>
+        ${dlMarks(p, ['a', 'b'], 'dm')}</div></div>`;
+      if (S.projOnly || S.collapsed.has(p.id)) continue;
+      T.forEach((t, i) => {
+        if (t.p !== p.id || !matchQ(t)) return;
+        const a = RES.a.tasks[i], b = RES.b.tasks[i];
+        const dim = S.moved && !moved(i);
+        h += `<div class="row task ov ${dim ? 'dim' : ''}" data-k="t${i}"><div class="lab"><span class="hd"><span class="nm">${esc(t.n)}</span>${dTag(b.e - a.e) ? `<span class="dd">${dTag(b.e - a.e)}</span>` : ''}</span></div><div class="trk">
+          <i class="ghostbar" style="left:${pct(a.s)};width:${pct(a.e - a.s + 1)}"></i><i class="sum" style="left:${pct(b.s)};width:${pct(b.e - b.s + 1)};top:10px;height:10px;background:${p.color}"></i></div></div>`;
+      });
+    }
+    return h;
+  }
+
+  function timeline(sides, overlay) {
+    const axis = `<div class="axl">Project and task</div><div class="axt">${ticks.map(t => `<span class="tick" style="left:${pct(t.n)}"><b>${t.l}</b></span>`).join('')}</div>`;
+    let rows = '';
+    if (overlay) rows = overlayRows();
+    else for (const p of P) {
+      const ts = T.map((t, i) => [t, i]).filter(([t]) => t.p === p.id && matchQ(t));
+      if (!ts.length) continue;
+      rows += projRow(p, sides);
+      if (!S.projOnly && !S.collapsed.has(p.id)) rows += ts.map(([t, i], n) => taskRow(t, i, sides, n % 2 === 1)).join('');
+    }
+    const mlines = ticks.map(t => `<i class="mline" style="left:calc(var(--labw) + (100% - var(--labw)) * ${(t.n / DAYS).toFixed(4)})"></i>`).join('');
+    const grid = `<div class="tlg" style="--labw:${LABW}px">${axis}${rows}${overlay ? '' : loadRows(sides)}${mlines}</div>`;
+    return `<div class="tl-scroll">${grid}</div>`;
+  }
+
+  function tlTools(extra = '') {
+    const search = S.searchOpen
+      ? `<span class="search open">${ic('search')}<input id="tlq" value="${esc(S.q)}" placeholder="Find a task" aria-label="Find a task"><button class="x" data-search-close title="Close">${ic('x')}</button></span>`
+      : `<button class="icon-btn" data-search title="Find a task (/)">${ic('search')}</button>`;
+    return `<div class="tl-tools">
+      <div class="seg"><button class="on">By project</button><button>By team</button></div>
+      ${search}
+      <button class="btn ghost ${S.projOnly ? 'on' : ''}" data-projonly title="Show only project rows">${ic(S.projOnly ? 'expandRows' : 'collapse')} ${S.projOnly ? 'Show tasks' : 'Projects only'}</button>
+      <span class="spacer"></span>${extra}
+      <div class="seg"><button>Month</button><button>Quarter</button><button class="on">All</button></div>
+      <span class="icon-btn" title="Full screen (F)">${ic('expand')}</span></div>`;
+  }
+
+  function legend(cmp) {
+    const sw = (style, label) => `<span class="lg"><i style="${style}"></i>${label}</span>`;
+    return `<div class="legend">
+      ${sw('background:var(--app-muted)', 'people on it (number when 2+)')}
+      ${sw('background:repeating-linear-gradient(135deg,var(--app-muted) 0 1.5px,transparent 1.5px 4px)', 'waiting or paused')}
+      <span class="lg"><i class="dm static"></i>deadline</span>
+      ${cmp ? `<span class="lg-sep"></span>${sw('background:var(--a);opacity:.5', '<span class="ab a">A</span> upper line')}${sw('background:var(--b)', '<span class="ab b">B</span> lower line')}` : ''}
+    </div>`;
+  }
+
+  // ---------- plan screens: one layout, Compare adds A/B on top of it ----------
+  /** Summary cards, the same four in both modes. Compare shows A → B and the change. */
+  function summary(cmp) {
+    const val = (a, b, tag = '') => (cmp
+      ? `<div class="v"><span class="from">${a} →</span><span class="to">${b}</span></div>${tag}`
+      : `<div class="v"><span class="to">${a}</span></div>`);
+    const ps = P.map(p => ({ p, a: span(p, 'a')[1], b: span(p, 'b')[1] }));
+    const key = cmp ? `<span class="k"><span class="kdot" style="background:var(--a)"></span>A</span><span class="k"><span class="kdot" style="background:var(--b)"></span>B</span>` : '';
+    return `<div class="score">
+      <div class="card sc"><div class="l">Everything done</div>${cmp ? val(fd(endA, false), fd(endB), dTag(endB - endA, true)) : val(fd(endA))}</div>
+      <div class="card sc"><div class="l">Deadlines met</div>${cmp ? val(dlText('a').replace(' met', ''), dlText('b').replace(' met', ''), dlMet('a')[1] !== dlMet('b')[1] ? '<span class="tag same">B adds a deadline</span>' : '') : val(dlText('a').replace(' met', ''))}</div>
+      <div class="card sc"><div class="l">Busiest team</div>${cmp ? val(`${busiest} ${RES.a.busy[busiest]}%`, `${RES.b.busy[busiest]}%`) : val(`${busiest} ${RES.a.busy[busiest]}%`)}</div>
+      <div class="card dumb"><div class="l">Project finish ${key}</div>
+        ${ps.map(x => `<div class="drow" data-k="${x.p.id}"><span class="nm"><span class="dot" style="background:${x.p.color}"></span>${x.p.name}</span><span class="ln">
+          ${cmp ? `<i style="left:${pct(Math.min(x.a, x.b))};width:${pct(Math.abs(x.a - x.b))}"></i><b class="b" style="left:${pct(x.b)}"></b>` : ''}<b class="${cmp ? 'a' : 'one'}" style="left:${pct(x.a)}${cmp ? '' : `;background:${x.p.color}`}"></b></span>
+          <span class="dd ${x.b > x.a ? 'bad' : ''}">${cmp ? (x.b === x.a ? '' : (x.b < x.a ? '−' : '+') + Math.abs(x.a - x.b) + ' d') : `<span class="plain">${fd(x.a, false)}</span>`}</span></div>`).join('')}
+      </div>
+    </div>`;
+  }
+
+  /** Projects and Deadlines tables under the timeline. Compare adds A and B columns. */
+  function tables(cmp) {
+    const AB = s => (cmp ? ` <span class="ab ${s}">${s.toUpperCase()}</span>` : '');
+    const proj = P.map(p => {
+      const [s, ea] = span(p, 'a'), eb = span(p, 'b')[1];
+      const pr = cmp && pChanged(p, 'pr') ? `P${p.pr} → <b class="prb">P${p.prB}</b>` : `P${p.pr}`;
+      return `<tr><td><span class="dot" style="background:${p.color}"></span>${p.name}</td><td>${pr}</td><td>${fd(s, false)}</td><td>${fd(ea)}</td>${cmp ? `<td>${fd(eb)}</td><td>${dTag(eb - ea) || '<span class="tag same">same</span>'}</td>` : ''}</tr>`;
+    }).join('');
+    const dls = P.filter(p => pv(p, 'a', 'dl') != null || (cmp && pv(p, 'b', 'dl') != null)).map(p => {
+      const st = side => { const d = pv(p, side, 'dl'); if (d == null) return '—'; const e = span(p, side)[1]; return `${fd(d)} <span class="tag ${e <= d ? 'good' : 'bad'}">${e <= d ? 'on time' : `${e - d} d late`}</span>`; };
+      return `<tr><td><span class="dot" style="background:${p.color}"></span>${p.name} <span class="dim">project</span></td><td>${st('a')}</td>${cmp ? `<td>${st('b')}</td>` : ''}</tr>`;
+    }).join('');
+    return `<div class="two">
+      <div class="card"><div class="card-h"><h4>Projects</h4></div><table class="g"><thead><tr><th>Project</th><th>Priority</th><th>Starts</th><th>Done${AB('a')}</th>${cmp ? `<th>Done${AB('b')}</th><th>Change</th>` : ''}</tr></thead><tbody>${proj}</tbody></table></div>
+      <div class="card"><div class="card-h"><h4>Deadlines</h4></div><table class="g"><thead><tr><th>What</th><th>Due${AB('a')}</th>${cmp ? `<th>Due${AB('b')}</th>` : ''}</tr></thead><tbody>${dls}</tbody></table></div>
+    </div>`;
+  }
+
+  function planScreen(cmp) {
+    const extra = cmp ? `<div class="seg" role="group" aria-label="View"><button data-view="stacked" class="${S.view === 'stacked' ? 'on' : ''}">Paired</button><button data-view="overlay" class="${S.view === 'overlay' ? 'on' : ''}">Overlay</button></div>
+      <label class="toggle"><input type="checkbox" id="onlyMoved" ${S.moved ? 'checked' : ''}> Only moved tasks</label>` : '';
+    const tl = !cmp ? timeline(['a']) : S.view === 'stacked' ? timeline(['a', 'b']) : timeline(['a', 'b'], true);
+    return summary(cmp) + `<div class="card tlcard">${tlTools(extra)}${legend(cmp)}${tl}</div>` + tables(cmp);
+  }
+  const planBase = () => planScreen(false);
+  const planCompare = () => planScreen(true);
+
+  // ---------- render ----------
+  function render() {
+    const cmp = S.mode === 'compare';
+    const main = S.section === 'input' ? (cmp ? inputCompare() : inputBase()) : (cmp ? planCompare() : planBase());
+    app.innerHTML = header() + steps() + main;
+    wireHover();
+    const q = document.getElementById('tlq');
+    if (q && S.searchOpen) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  }
+
+  // ---------- hover ----------
+  function tipAt(e, html) {
+    tip.innerHTML = html; tip.hidden = false;
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let lx = e.clientX + 16, ly = e.clientY + 16;
+    if (lx + tw > innerWidth - 8) lx = e.clientX - tw - 16;
+    if (ly + th > innerHeight - 8) ly = e.clientY - th - 16;
+    tip.style.left = lx + 'px'; tip.style.top = ly + 'px';
+  }
+  const ppl = n => `${n} ${n === 1 ? 'person' : 'people'}`;
+  function taskTip(i, cmp) {
+    const t = T[i];
+    const sides = cmp ? ['a', 'b'] : ['a'];
+    const head = cmp ? `<tr><th></th><th><span class="ab a">A</span></th><th><span class="ab b">B</span></th></tr>` : '';
+    const dates = `<tr><td>Dates</td>${sides.map(s => `<td>${fd(RES[s].tasks[i].s, false)} – ${fd(RES[s].tasks[i].e, false)}</td>`).join('')}</tr>`;
+    const teams = Object.keys(t.d).map(g => `<tr><td>${g}</td>${sides.map(s => { const l = RES[s].tasks[i].lanes[g]; return `<td>${ppl(l.people)}${l.wait ? `, waits ${l.wait} d` : ''}</td>`; }).join('')}</tr>`).join('');
+    const d = cmp ? RES.b.tasks[i].e - RES.a.tasks[i].e : 0;
+    return `<b>${esc(t.n)}</b><table class="tt">${head}${dates}${teams}</table>${cmp ? `<div style="margin-top:6px">${dTag(d, true) || '<span class="tag same">same finish</span>'}</div>` : ''}`;
+  }
+  function projTip(p, cmp) {
+    const [sa, ea] = span(p, 'a'), [sb, eb] = span(p, 'b');
+    if (!cmp) return `<b>${p.name}</b>${fd(sa, false)} – ${fd(ea)}${p.dl != null ? `<br>Deadline ${p.dlText}, on time` : ''}`;
+    const dlc = sd => (pv(p, sd, 'dl') == null ? '—' : fd(pv(p, sd, 'dl'), false));
+    return `<b>${p.name}</b><table class="tt"><tr><th></th><th><span class="ab a">A</span></th><th><span class="ab b">B</span></th></tr><tr><td>Priority</td><td>P${pv(p, 'a', 'pr')}</td><td>P${pv(p, 'b', 'pr')}</td></tr><tr><td>Deadline</td><td>${dlc('a')}</td><td>${dlc('b')}</td></tr><tr><td>Done</td><td>${fd(ea, false)}</td><td>${fd(eb, false)}</td></tr></table><div style="margin-top:6px">${dTag(eb - ea, true) || '<span class="tag same">same finish</span>'}</div>`;
+  }
+  function loadTip(g, day, cmp) {
+    const sides = cmp ? ['a', 'b'] : ['a'];
+    return `<b>${g} on ${fd(day)}</b>${sides.map(s => `<div class="r">${cmp ? `<span class="ab ${s}">${s.toUpperCase()}</span>` : ''}<span>${RES[s].load[g][day] || 0} of ${CAP[s][g]} busy</span></div>`).join('')}`;
+  }
+
+  function wireHover() {
+    const grid = app.querySelector('.tlg');
+    if (grid) {
+      const cmp = S.mode === 'compare';
+      const cross = document.createElement('div');
+      cross.className = 'cross'; cross.hidden = true;
+      cross.innerHTML = '<span></span>';
+      grid.appendChild(cross);
+      const clear = () => { app.querySelectorAll('.row.hl').forEach(r => r.classList.remove('hl')); cross.hidden = true; tip.hidden = true; };
+      grid.addEventListener('mouseleave', clear);
+      grid.addEventListener('mousemove', e => {
+        app.querySelectorAll('.row.hl').forEach(r => r.classList.remove('hl'));
+        const gr = grid.getBoundingClientRect();
+        const x = e.clientX - gr.left - LABW;
+        const trackW = gr.width - LABW;
+        const row = e.target.closest('.row');
+        if (row && !row.classList.contains('loadhead')) row.classList.add('hl');
+        if (x < 0) { cross.hidden = true; tip.hidden = true; return; }
+        const day = Math.max(0, Math.min(DAYS - 1, Math.floor(x / trackW * DAYS)));
+        cross.hidden = false;
+        cross.style.left = `${LABW + x}px`;
+        cross.firstChild.textContent = fd(day, false);
+        cross.firstChild.style.top = `${grid.parentElement.scrollTop + 4}px`;
+        if (!row) { tip.hidden = true; return; }
+        const k = row.dataset.k;
+        if (row.dataset.team) tipAt(e, loadTip(row.dataset.team, day, cmp));
+        else if (k && k[0] === 't') tipAt(e, taskTip(+k.slice(1), cmp));
+        else if (k) tipAt(e, projTip(P.find(p => p.id === k), cmp));
+        else tip.hidden = true;
+      });
+    }
+    app.querySelectorAll('.drow').forEach(d => {
+      d.addEventListener('mouseenter', () => app.querySelectorAll(`.row[data-k="${d.dataset.k}"]`).forEach(x => x.classList.add('hl')));
+      d.addEventListener('mouseleave', () => app.querySelectorAll('.row.hl').forEach(r => r.classList.remove('hl')));
+    });
+  }
+
+  // ---------- events ----------
+  function finishPlanning() {
+    clearInterval(timer); timer = null;
+    S.planning = false; S.section = 'plan'; render();
+  }
+  app.addEventListener('click', e => {
+    const t = e.target.closest('[data-mode],[data-sec],[data-plan],[data-stop],[data-side],[data-view],[data-search],[data-search-close],[data-load],[data-toggle],[data-projonly]');
+    if (!t) return;
+    if (t.dataset.mode) { S.mode = t.dataset.mode; S.moved = false; }
+    else if (t.dataset.sec) S.section = t.dataset.sec;
+    else if (t.dataset.side) S.side = t.dataset.side;
+    else if (t.dataset.view) S.view = t.dataset.view;
+    else if ('search' in t.dataset) S.searchOpen = true;
+    else if ('searchClose' in t.dataset) { S.searchOpen = false; S.q = ''; }
+    else if ('load' in t.dataset) S.loadOpen = !S.loadOpen;
+    else if ('projonly' in t.dataset) { S.projOnly = !S.projOnly; S.collapsed.clear(); }
+    else if (t.dataset.toggle) {
+      const id = t.dataset.toggle;
+      if (S.projOnly) { S.projOnly = false; P.forEach(p => p.id !== id && S.collapsed.add(p.id)); }
+      else if (S.collapsed.has(id)) S.collapsed.delete(id); else S.collapsed.add(id);
+    }
+    else if ('stop' in t.dataset) return finishPlanning();
+    else if ('plan' in t.dataset) {
+      S.planning = true; S.elapsed = 0;
+      timer = setInterval(() => { S.elapsed++; if (S.elapsed >= 8) finishPlanning(); else { const el = app.querySelector('.el'); if (el) el.textContent = `${S.elapsed} s`; } }, 1000);
+    }
+    render();
+  });
+  app.addEventListener('change', e => {
+    if (e.target.id === 'onlyMoved' || e.target.id === 'onlyChg') { S.moved = e.target.checked; render(); }
+  });
+  app.addEventListener('input', e => { if (e.target.id === 'tlq') { S.q = e.target.value; render(); } });
+  app.addEventListener('keydown', e => { if (e.target.id === 'tlq' && e.key === 'Escape') { S.searchOpen = false; S.q = ''; render(); } });
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && S.section === 'plan' && !S.searchOpen && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName || '')) { e.preventDefault(); S.searchOpen = true; render(); return; }
+    if (e.key === 'Alt' && S.mode === 'compare' && S.section === 'input' && S.side === 'b' && !S.peek) { S.peek = true; render(); }
+  });
+  document.addEventListener('keyup', e => { if (e.key === 'Alt' && S.peek) { S.peek = false; render(); } });
+  window.addEventListener('blur', () => { if (S.peek) { S.peek = false; render(); } });
+  document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
+    const [m, s] = b.dataset.go.split(',');
+    S.mode = m; S.section = s; S.moved = false; render();
+    document.getElementById('proto').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }));
+  render();
+
+  // ---------- home ----------
+  const homePlans = [
+    { name: 'Sample: Q4 roadmap', meta: 'Updated yesterday', st: ['ok', 'Up to date'], done: fd(endA), dl: dlText('a'), size: '4 projects · 15 tasks · 3 teams', cmp: dTag(endB - endA),
+      bars: P.map(p => ({ c: p.color, s: span(p, 'a'), dl: p.dl })), max: DAYS },
+    { name: 'master.ing scaled up', meta: 'Updated today', st: ['ok', 'Up to date'], done: '17 Dec 2026', dl: '2 of 2 met', size: '4 projects · 20 tasks · 3 teams', cmp: '<span style="color:var(--app-muted)">not planned</span>',
+      bars: [{ c: '#2563eb', s: [0, 14] }, { c: '#16a34a', s: [0, 45] }, { c: '#d97706', s: [0, 2], dl: 14 }, { c: '#7c3aed', s: [0, 53], dl: 55 }], max: 60 },
+  ];
+  document.getElementById('home').innerHTML = `
+    <div class="app-head"><span class="pname">Plans</span><span class="spacer"></span><span class="icon-btn" title="Search plans">${ic('search')}</span><button class="btn">${ic('plus')} New plan</button></div>
+    <div style="height:12px"></div>
+    <div class="home-grid">
+      ${homePlans.map(h => `<div class="card pc-card">
+        <div class="pc-top"><div><h4>${h.name}</h4><small>${h.meta}</small></div><span class="status ${h.st[0]}">${h.st[1]}</span></div>
+        <div class="mini">${h.bars.map(b => `<div class="mr"><i style="left:${b.s[0] / h.max * 100}%;width:${(b.s[1] - b.s[0] + 1) / h.max * 100}%;background:${b.c}"></i>${b.dl != null ? `<b style="left:${Math.min(b.dl / h.max * 100, 97)}%"></b>` : ''}</div>`).join('')}</div>
+        <div class="pc-facts"><div><span>Everything done</span><strong>${h.done}</strong></div><div><span>Deadlines</span><strong style="color:var(--good)">${h.dl}</strong></div></div>
+        <div class="pc-foot"><span>${h.size}</span><span class="spacer"></span><span class="ab b">B</span>${h.cmp}</div>
+      </div>`).join('')}
+      <div class="newcard">${ic('plus')} New plan</div>
+    </div>`;
+})();
+</script>
+
+</body>
+</html>

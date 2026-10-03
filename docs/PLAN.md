@@ -13,7 +13,7 @@ flowchart LR
 
 ---
 
-## Status (2026-10-02)
+## Status (2026-10-03)
 
 | Milestone | State | What's left |
 |---|---|---|
@@ -21,19 +21,24 @@ flowchart LR
 | **M2: UI/UX + simple planning** | In progress | Steps 3–4 and the gate (plan a real portfolio) |
 | **M2.1: review fixes** | Pending | 4 open items (#3, #4, #5, #7); planned after the M2 gate |
 | **M2.2: what-if rework** | Done | Done before M2.1, at the user's request |
+| **M2.3: UI redesign** | Built, in review | All seven steps built on 2026-10-03, with a shadcn-style theme on PrimeVue in the brand palette (navy primary, orange accent, slate greys; all from `tokens.ts`). The user checks it in the browser. Spec: `docs/UI-REDESIGN.md` |
 | **M3: prod + sharing** | Later | Prod image, SSO, dated team sizes, parked items |
+
+**Next up** — the user reviews M2.3 in the browser. Then the two open questions in `docs/UI-REDESIGN.md` (By team view in Compare, summary storage for home).
 
 **Resume in a new session**
 - **Start** — `docker compose --profile dev up`, then open http://localhost:55173 (API on :58080).
-- **Tests** — `docker compose run --rm --no-deps -T backend-dev mvn -B -DbuildDir=target-test test` (25 tests).
+- **Tests** — `docker compose run --rm --no-deps -T backend-dev mvn -B -DbuildDir=target-test test` (28 tests).
 - **Frontend checks** — `docker compose exec frontend-dev sh -c 'npx vue-tsc --noEmit && npx vite build --outDir /tmp/dist-check'`.
 - **Read** this file, then `README.md`. Code entry points:
   - `backend/.../solver/ScheduleSimulator.java` (staffing rule), `PlanScoreCalculator.java` (score)
-  - `backend/.../service/SolveService.java` (runs, warm start), `ScenarioService.java` (save, alternative kept in line)
-  - `frontend/src/components/grid/DataGrid.vue` (spreadsheet grid), `InputsTab.vue` (inputs)
+  - `backend/.../service/SolveService.java` (runs, warm start), `ScenarioService.java` (save, alternative kept in line, plans list with latest result)
+  - `frontend/src/tokens.ts` (brand colours: the one place to retheme), `theme.ts` (PrimeVue preset and colour roles), `style.css` (app tokens such as A/B, status and sidebar colours; shared `ui-card`, `ui-tag`, `ui-table`)
+  - `frontend/src/views/ScenarioPage.vue` (mode, step, both plans' runs, Plan / Stop), `components/shell/StepBar.vue`
+  - `frontend/src/components/grid/DataGrid.vue` (spreadsheet grid), `InputsTab.vue` (inputs: base, B, read-only A)
   - `frontend/src/store.ts` (autosave, undo), `lib/validate.ts` (client-side copy of `ScenarioValidator`)
-  - `frontend/src/components/plan/PlanTimeline.vue` (timeline), `plan/insights.ts` (why a task waits)
-  - `frontend/src/components/AlternativeTab.vue`, `alternative/PlanCompare.vue`, `InputsTab.vue` (also the scenario's grid), `lib/alternative.ts`, `lib/plans.ts`
+  - `frontend/src/components/PlanSection.vue` with `plan/SummaryCards.vue`, `plan/PlanTables.vue`, `plan/PlanTimeline.vue` (one timeline, optional B side), `plan/summary.ts`, `plan/insights.ts` (why a task waits)
+  - `frontend/src/lib/alternative.ts` (A/B differences), `lib/plans.ts` (runs), `views/HomeView.vue` (plan cards)
 - **Git** — the user commits and pushes; no remote yet.
 
 ---
@@ -53,16 +58,18 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    IN[Setup tab<br/>teams, projects, tasks] -- autosave --> PLAN[Timeline tab<br/>timeline, deadlines, load]
-    IN -- "projects, tasks" --> WI[Scenario tab<br/>teams and their work]
-    PLAN --> CMP{{Compare plans<br/>matched by key}}
-    WI --> WPLAN[Alternative plan] --> CMP
+    MODE{{Base or Compare}} --> IN[1 · Input<br/>settings, teams, projects, tasks]
+    IN --> BTN[Plan / Stop]
+    BTN --> PLAN[2 · Plan<br/>cards, timeline, tables]
+    MODE -. Compare adds .-> AB[A/B switch, B edits,<br/>paired lanes, A → B values]
 ```
 
-- **Setup** — one spreadsheet grid (`DataGrid.vue`) for teams, projects and tasks: keyboard navigation, range selection, fill-down, TSV copy/paste, drag to reorder or move tasks between projects, a searchable "waits for" picker that can't create loops, inline validation, autosave 800 ms after the last edit, 100-step undo/redo.
-- **Timeline** — custom SVG timeline by project (a lane per team in every task row, people per team over time, hatched waits and pauses that name the busy team) and by team (load stacked by task); team-load strip, overview strip, zoom presets, search, dependency chains, deadlines list, load chart.
-- **Scenario** — one hidden copy per plan (an "alternative" in code) with its own autosave and undo, edited in the Setup grids with projects and tasks locked; its teams and their work on each task are its own, the rest is re-synced from the plan on every read, save and solve. "Plan both"; two stacked, linked timelines sharing one toolbar, full screen; details in a side drawer.
-- **Names** — UI *plan* = code/API `scenario`; UI *scenario* = code/API `alternative` (`what_if_of` in the database).
+- **Shell** — a title row (name, Base / Compare, save status, undo, redo) and a step bar: `1 Input` with a red problems badge, the Plan / Stop button on the seam, `2 Plan` with one status icon (up to date, out of date, planning, failed). Routes `/scenarios/:id[/compare][/plan]`; `/timeline` and `/scenario` redirect.
+- **Input** — a settings line, then Teams beside Projects and Tasks full width, in one spreadsheet grid (`DataGrid.vue`): keyboard navigation, range selection, fill-down, TSV copy/paste, drag to reorder or move tasks between projects, a searchable "waits for" picker that can't create loops, inline validation, autosave 800 ms after the last edit, 100-step undo/redo. Help, search, collapse and shortcuts sit behind icons.
+- **Plan** — four summary cards, one custom SVG timeline (by project: a lane only for each team with work, task bands, hatched waits; by team: load stacked by task; team-load footer, Projects only, search behind an icon, zoom presets, click a task to trace its dependency chain; no arrows), and Projects and Deadlines tables.
+- **Compare** — one hidden copy per plan (B, an "alternative" in code) with its own autosave and undo. B keeps its own teams, their work on each task, project priority, deadline and not-before, and task deadlines; the rest is re-synced from A on every read, save and solve. Input switches between B (changed cells orange, A's value crossed out) and read-only A (hold Alt to peek). Plan shows A and B in the same cards, tables and one timeline: each team lane splits into A above B, or B over A's outline. **Save B as new plan** (title row, Compare) copies B into a plan of its own, with B's latest plan when that is up to date, so B becomes the base of the next round; the original and its B stay.
+- **Home** — a card per plan: status, a mini timeline, finish date, deadlines met and B's change.
+- **Names** — UI *plan* = code/API `scenario`; UI *B* or *alternative* = code/API `alternative` (`what_if_of` in the database).
 - **Real data so far** — "master.ing scaled up" (15 tasks, 2 teams): the plan reads as staffable (1 → 2 people per task, almost no pauses; Backend 93% busy, Frontend 65%). Too small to count as the M2 gate.
 
 ---
@@ -183,6 +190,7 @@ erDiagram
 | POST | `/scenarios/{id}/solve` | Body: optional `warmStartRunId` (a run of this scenario or its original) → run id |
 | GET | `/scenarios/{id}/runs` | Run history, newest first (up to 50) |
 | GET / POST | `/scenarios/{id}/alternative` | The alternative, in line with the scenario (404 when none) / create it as a fresh copy, replacing the old one |
+| POST | `/scenarios/{id}/alternative/copy` | A new plan from the alternative (parent: the scenario), with the alternative's latest plan copied when it is up to date |
 | GET / DELETE | `/runs/{id}` | Status, best plan so far, result / stop solving |
 
 - **Plan results** — per task: start/end and segments `{groupId, from, to, people}`; per team: load segments `{from, to, people}`. Runs saved before this rename store `fte`; the DTOs read it via `@JsonAlias`.
@@ -216,13 +224,18 @@ erDiagram
 
 ```mermaid
 flowchart TD
-    S3[M2 step 3<br/>run history] --> S4[M2 step 4<br/>onboarding, live progress]
+    M23[M2.3<br/>UI redesign] --> S3[M2 step 3<br/>run history]
+    S3 --> S4[M2 step 4<br/>onboarding, live progress]
     S4 --> G2{{M2 gate<br/>plan a real portfolio}}
     G2 --> M21[M2.1<br/>review fixes]
     M21 --> M3[M3<br/>prod, SSO, dated team sizes]
 ```
 
 **Done** — M1 (Docker env, schema, simulator, Timefold, REST API, plain UI); M2 steps 1–2 (theme, app shell, spreadsheet inputs, autosave), feedback rounds 1–3 (task deadlines, moving tasks, plain wording, custom timeline, 16 px text, team lanes, collapsible sidebar, compact header), step 5 (whole people + parallel share); M2.2 (what-if copy and plan compare). Details are in the git history.
+
+### M2.3: UI redesign — built, in review
+
+Designed and approved on 2026-10-03 and built the same day. Everything is in `docs/UI-REDESIGN.md`: decisions, screens, timeline rules, backend changes, a file-by-file code map, the build order and checks. The prototype is `docs/design/plan-page-mockup.html`; it sets layout and behaviour, while colours and controls follow a shadcn-style PrimeVue preset in the brand palette from `tokens.ts`. `AlternativeTab.vue`, `PlanTab.vue`, `PlanCompare.vue`, `TimelineOverview.vue` and `LoadChart.vue` are gone.
 
 ### M2: remaining
 

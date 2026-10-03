@@ -41,6 +41,6 @@ async function reload() {
   font-size: 0.9rem;
   white-space: nowrap;
 }
-.is-invalid { color: var(--p-orange-500); }
-.is-error, .is-conflict { color: var(--p-red-500); }
+.is-invalid { color: var(--warn); }
+.is-error, .is-conflict { color: var(--bad); }
 </style>

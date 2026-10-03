@@ -45,6 +45,19 @@ export function usePlan(scenarioId: () => string | undefined) {
     }
   }
 
+  /** Re-reads whether the latest plan is still up to date, after its inputs were saved. */
+  async function recheck() {
+    const id = scenarioId()
+    const shown = run.value
+    if (!id || !shown || shown.run.status === 'SOLVING') return
+    try {
+      const latest = (await api.listRuns(id))[0]
+      if (run.value !== shown) return
+      if (latest?.id === shown.run.id) run.value = { ...shown, run: latest }
+      else await refresh()
+    } catch { /* the next refresh shows it */ }
+  }
+
   /** The latest finished run, to warm-start from. */
   const doneRunId = computed(() => (run.value?.run.status === 'DONE' ? run.value.run.id : undefined))
 
@@ -91,6 +104,6 @@ export function usePlan(scenarioId: () => string | undefined) {
     run, loading, error, doneRunId,
     result: computed(() => run.value?.result ?? null),
     solving, elapsed,
-    refresh, solve, stop,
+    refresh, recheck, solve, stop,
   }
 }

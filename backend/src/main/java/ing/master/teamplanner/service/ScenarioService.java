@@ -1,5 +1,6 @@
 package ing.master.teamplanner.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -10,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -18,11 +20,17 @@ import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.NotFoundException;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import ing.master.teamplanner.api.ApiExceptions.Conflict;
 import ing.master.teamplanner.api.ApiExceptions.ValidationFailed;
 import ing.master.teamplanner.api.Dtos.CreateScenario;
 import ing.master.teamplanner.api.Dtos.DemandDto;
 import ing.master.teamplanner.api.Dtos.GroupDto;
+import ing.master.teamplanner.api.Dtos.LatestProject;
+import ing.master.teamplanner.api.Dtos.LatestRun;
+import ing.master.teamplanner.api.Dtos.PlanResult;
 import ing.master.teamplanner.api.Dtos.ProjectDto;
 import ing.master.teamplanner.api.Dtos.ScenarioDoc;
 import ing.master.teamplanner.api.Dtos.ScenarioSummary;
@@ -30,6 +38,7 @@ import ing.master.teamplanner.api.Dtos.TaskDto;
 import ing.master.teamplanner.domain.Project;
 import ing.master.teamplanner.domain.ResourceGroup;
 import ing.master.teamplanner.domain.Scenario;
+import ing.master.teamplanner.domain.SolveRun;
 import ing.master.teamplanner.domain.Task;
 import ing.master.teamplanner.domain.TaskDemand;
 import ing.master.teamplanner.domain.TaskDependency;
@@ -43,14 +52,77 @@ public class ScenarioService {
     @Inject
     EntityManager em;
 
+    @Inject
+    ObjectMapper json;
+
     @Transactional
     public List<ScenarioSummary> list() {
         Map<UUID, Long> projectCounts = counts("select p.scenarioId, count(p) from Project p group by p.scenarioId");
         Map<UUID, Long> taskCounts = counts("select t.scenarioId, count(t) from Task t group by t.scenarioId");
+        Map<UUID, Long> teamCounts = counts("select g.scenarioId, count(g) from ResourceGroup g group by g.scenarioId");
+        Map<UUID, String> newestStatus = new HashMap<>();
+        for (Object[] row : em.createQuery("select r.scenarioId, r.status from SolveRun r where r.startedAt = "
+                + "(select max(o.startedAt) from SolveRun o where o.scenarioId = r.scenarioId)", Object[].class)
+                .getResultList()) {
+            newestStatus.put((UUID) row[0], (String) row[1]);
+        }
+        // Only the latest finished run of each plan (and alternative) is read, not every run's result.
+        Map<UUID, Object[]> lastDone = new HashMap<>();
+        for (Object[] row : em.createQuery("select r.scenarioId, r.startedAt, r.result from SolveRun r where r.status = ?1 "
+                + "and r.startedAt = (select max(o.startedAt) from SolveRun o where o.scenarioId = r.scenarioId "
+                + "and o.status = ?1)", Object[].class).setParameter(1, SolveRun.DONE).getResultList()) {
+            lastDone.put((UUID) row[0], row);
+        }
+        Map<UUID, Map<UUID, String>> colors = new HashMap<>();
+        for (Project p : Project.<Project>listAll()) {
+            colors.computeIfAbsent(p.scenarioId, k -> new HashMap<>()).put(p.key, p.color);
+        }
+        Map<UUID, UUID> alternativeOf = new HashMap<>();
+        for (Scenario alt : Scenario.<Scenario>list("whatIfOf is not null")) {
+            alternativeOf.put(alt.whatIfOf, alt.id);
+        }
+
         List<Scenario> scenarios = Scenario.list("whatIfOf is null order by updatedAt desc");
-        return scenarios.stream().map(s -> new ScenarioSummary(s.id, s.name, s.startDate, s.parentId, s.updatedAt,
-                projectCounts.getOrDefault(s.id, 0L).intValue(), taskCounts.getOrDefault(s.id, 0L).intValue()))
-                .toList();
+        return scenarios.stream().map(s -> {
+            Object[] done = lastDone.get(s.id);
+            LatestRun latest = done == null ? null : latestRun(newestStatus.get(s.id),
+                    s.updatedAt != null && s.updatedAt.isAfter((Instant) done[1]), readResult((String) done[2]),
+                    colors.getOrDefault(s.id, Map.of()));
+            Object[] altDone = alternativeOf.containsKey(s.id) ? lastDone.get(alternativeOf.get(s.id)) : null;
+            LocalDate altEnd = altDone == null ? null : readResult((String) altDone[2]).endDate();
+            return new ScenarioSummary(s.id, s.name, s.startDate, s.parentId, s.updatedAt,
+                    projectCounts.getOrDefault(s.id, 0L).intValue(), taskCounts.getOrDefault(s.id, 0L).intValue(),
+                    teamCounts.getOrDefault(s.id, 0L).intValue(), latest, altEnd);
+        }).toList();
+    }
+
+    /** Deadlines count as the plan page counts them: a task that can't be planned misses its deadline. */
+    private static LatestRun latestRun(String status, boolean stale, PlanResult r, Map<UUID, String> colors) {
+        int total = 0, met = 0;
+        for (var p : r.projects()) {
+            if (p.deadline() != null) {
+                total++;
+                if (p.lateDays() == null || p.lateDays() == 0) met++;
+            }
+        }
+        for (var t : r.tasks()) {
+            if (t.deadline() != null) {
+                total++;
+                int late = t.lateDays() != null ? t.lateDays() : t.finished() ? 0 : 1;
+                if (late == 0) met++;
+            }
+        }
+        List<LatestProject> projects = r.projects().stream().map(p -> new LatestProject(p.projectKey(), p.name(),
+                colors.get(p.projectKey()), p.priority(), p.start(), p.finish(), p.deadline(), p.lateDays())).toList();
+        return new LatestRun(status, stale, r.endDate(), met, total, projects);
+    }
+
+    private PlanResult readResult(String result) {
+        try {
+            return json.readValue(result, PlanResult.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Transactional
@@ -148,8 +220,8 @@ public class ScenarioService {
     }
 
     /**
-     * The scenario. An alternative is first brought in line with its original: only its teams and their work on each
-     * task are its own, so the two plans differ only in resources.
+     * The scenario. An alternative is first brought in line with its original: only its teams, their work on each task,
+     * its project priorities and dates, and its task deadlines are its own; the work itself is the original's.
      */
     @Transactional
     public ScenarioDoc synced(UUID id) {
@@ -194,15 +266,74 @@ public class ScenarioService {
     }
 
     /**
-     * {@code alt} brought in line with {@code original}: projects, tasks, dependencies and dates come from the original,
-     * with {@code alt}'s ids where the key matches. When {@code keepTeams}, the teams and each task's demands on them
-     * (person-days, max people) are {@code alt}'s own; a task new in the original brings its demands on teams the
-     * alternative still has. Otherwise everything is the original's.
+     * A new plan with the scenario's alternative as its inputs, so B becomes the base of the next round. B's latest plan
+     * comes along when it is still up to date, so the new plan opens planned. The scenario and its alternative stay.
      */
-    static ScenarioDoc inLine(ScenarioDoc original, ScenarioDoc alt, boolean keepTeams) {
+    @Transactional
+    public ScenarioDoc copyAlternative(UUID id, String name) {
+        ScenarioDoc original = get(id);
+        Scenario alt = Scenario.find("whatIfOf", id).firstResult();
+        if (alt == null) {
+            throw new NotFoundException("No scenario yet");
+        }
+        ScenarioDoc b = synced(alt.id);
+        Map<UUID, UUID> remap = new HashMap<>();
+        String newName = name == null || name.isBlank() ? original.name() + " (B)" : name;
+        UUID copyId = insert(copyOf(b, newName, id, remap), id);
+        remap.put(alt.id, copyId);
+
+        Scenario altNow = Scenario.findById(alt.id);
+        SolveRun done = SolveRun.find("scenarioId = ?1 and status = ?2 order by startedAt desc", alt.id, SolveRun.DONE)
+                .firstResult();
+        if (done != null && !altNow.updatedAt.isAfter(done.startedAt)) {
+            Scenario copy = Scenario.findById(copyId);
+            SolveRun run = new SolveRun();
+            run.id = UUID.randomUUID();
+            run.scenarioId = copyId;
+            run.status = SolveRun.DONE;
+            run.inputSnapshot = withIdsOf(done.inputSnapshot, remap);
+            run.taskOrder = done.taskOrder; // task keys, the same in the copy
+            run.score = done.score;
+            run.result = withIdsOf(done.result, remap);
+            run.startedAt = copy.updatedAt;
+            run.finishedAt = done.finishedAt == null ? copy.updatedAt
+                    : copy.updatedAt.plus(Duration.between(done.startedAt, done.finishedAt));
+            run.persist();
+        }
+        em.flush();
+        return get(copyId);
+    }
+
+    private static final Pattern UUID_TEXT = Pattern.compile(
+            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+
+    /** {@code text} with every id in {@code remap} replaced by its new one; keys and other ids stay. */
+    private static String withIdsOf(String text, Map<UUID, UUID> remap) {
+        if (text == null) {
+            return null;
+        }
+        return UUID_TEXT.matcher(text).replaceAll(m -> {
+            UUID to = remap.get(UUID.fromString(m.group()));
+            return to == null ? m.group() : to.toString();
+        });
+    }
+
+    /**
+     * {@code alt} brought in line with {@code original}: which projects and tasks exist, their names, order, colours,
+     * dependencies and parallel shares, and the plan's start date and default parallel share come from the original,
+     * with {@code alt}'s ids where the key matches. When {@code keepOwn}, {@code alt} keeps its own teams, each task's
+     * demands on them (person-days, max people), each project's priority, deadline and "not before" date, and each
+     * task's deadline; a project or task new in the original brings the original's values (and its demands on teams
+     * the alternative still has). Otherwise everything is the original's.
+     */
+    static ScenarioDoc inLine(ScenarioDoc original, ScenarioDoc alt, boolean keepOwn) {
         Map<UUID, UUID> idOfKey = new HashMap<>();
         list(alt.groups()).forEach(g -> idOfKey.put(g.key(), g.id()));
-        list(alt.projects()).forEach(p -> idOfKey.put(p.key(), p.id()));
+        Map<UUID, ProjectDto> altProject = new HashMap<>();
+        for (ProjectDto p : list(alt.projects())) {
+            idOfKey.put(p.key(), p.id());
+            altProject.put(p.key(), p);
+        }
         Map<UUID, TaskDto> altTask = new HashMap<>();
         for (TaskDto t : list(alt.tasks())) {
             idOfKey.put(t.key(), t.id());
@@ -210,7 +341,7 @@ public class ScenarioService {
         }
         UnaryOperator<UUID> idOf = key -> idOfKey.computeIfAbsent(key, k -> UUID.randomUUID());
 
-        List<GroupDto> groups = keepTeams ? list(alt.groups()) : original.groups().stream()
+        List<GroupDto> groups = keepOwn ? list(alt.groups()) : original.groups().stream()
                 .map(g -> new GroupDto(idOf.apply(g.key()), g.key(), g.name(), g.capacity())).toList();
         Map<UUID, UUID> groupIdOfKey = new HashMap<>();
         groups.forEach(g -> groupIdOfKey.put(g.key(), g.id()));
@@ -220,10 +351,13 @@ public class ScenarioService {
         original.projects().forEach(p -> remap.put(p.id(), idOf.apply(p.key())));
         original.tasks().forEach(t -> remap.put(t.id(), idOf.apply(t.key())));
 
-        List<ProjectDto> projects = original.projects().stream().map(p -> new ProjectDto(remap.get(p.id()), p.key(),
-                p.name(), p.priority(), p.deadline(), p.earliestStart(), p.color())).toList();
+        List<ProjectDto> projects = original.projects().stream().map(p -> {
+            ProjectDto own = keepOwn ? altProject.getOrDefault(p.key(), p) : p;
+            return new ProjectDto(remap.get(p.id()), p.key(), p.name(), own.priority(), own.deadline(),
+                    own.earliestStart(), p.color());
+        }).toList();
         List<TaskDto> tasks = original.tasks().stream().map(t -> {
-            TaskDto own = keepTeams ? altTask.get(t.key()) : null;
+            TaskDto own = keepOwn ? altTask.get(t.key()) : null;
             List<DemandDto> demands = own != null
                     ? list(own.demands()).stream().filter(d -> groupIdOfKey.containsValue(d.groupId())).toList()
                     : t.demands().stream()
@@ -232,7 +366,8 @@ public class ScenarioService {
                                     d.people()))
                             .toList();
             return new TaskDto(remap.get(t.id()), t.key(), remap.get(t.projectId()), t.name(), demands,
-                    t.dependsOn().stream().map(remap::get).toList(), t.deadline(), t.parallelPct());
+                    t.dependsOn().stream().map(remap::get).toList(), own != null ? own.deadline() : t.deadline(),
+                    t.parallelPct());
         }).toList();
         return new ScenarioDoc(alt.id(), alt.name(), original.startDate(), original.parallelPct(), alt.parentId(),
                 alt.version(), alt.updatedAt(), groups, projects, tasks);
@@ -252,7 +387,11 @@ public class ScenarioService {
 
     /** {@code src} with new ids and the same keys. */
     private static ScenarioDoc copyOf(ScenarioDoc src, String name, UUID parentId) {
-        Map<UUID, UUID> remap = new HashMap<>();
+        return copyOf(src, name, parentId, new HashMap<>());
+    }
+
+    /** {@code src} with new ids and the same keys; {@code remap} receives each old id's new one. */
+    private static ScenarioDoc copyOf(ScenarioDoc src, String name, UUID parentId, Map<UUID, UUID> remap) {
         src.groups().forEach(g -> remap.put(g.id(), UUID.randomUUID()));
         src.projects().forEach(p -> remap.put(p.id(), UUID.randomUUID()));
         src.tasks().forEach(t -> remap.put(t.id(), UUID.randomUUID()));

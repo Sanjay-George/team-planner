@@ -12,12 +12,150 @@ html.app-dark {
 }
 body {
   margin: 0;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Inter Variable', Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 0.875rem;
+  line-height: 1.45;
   color: var(--p-text-color);
   -webkit-font-smoothing: antialiased;
 }
+
+/* shadcn sizes controls at 14px (text-sm). These PrimeVue components hard-code 1rem for their default size. */
+.p-button:not(.p-button-sm):not(.p-button-lg),
+.p-inputtext:not(.p-inputtext-sm):not(.p-inputtext-lg),
+.p-datepicker:not(.p-datepicker-sm):not(.p-datepicker-lg),
+.p-select:not(.p-select-sm):not(.p-select-lg),
+.p-togglebutton:not(.p-togglebutton-sm):not(.p-togglebutton-lg) { font-size: 0.875rem; }
+.p-tooltip-text { font-size: 0.75rem; line-height: 1.4; }
 a { color: var(--p-primary-color); }
+::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 h1, h2, h3, h4 { color: var(--p-text-color); }
 
 /* Destructive menu items (teleported, so not reachable from scoped styles). */
-.p-menu .danger .p-menu-item-label, .p-menu .danger .p-menu-item-icon { color: var(--p-red-500); }
+.p-menu .danger .p-menu-item-label, .p-menu .danger .p-menu-item-icon { color: var(--bad); }
+
+/* shadcn-style card: the frame for inputs, plan cards, tables and the timeline. */
+.ui-card {
+  min-width: 0;
+  background: var(--p-content-background);
+  border: 1px solid var(--p-content-border-color);
+  border-radius: var(--p-border-radius-xl);
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+}
+.ui-card-head { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 6px 10px 6px 16px; }
+.ui-card-head h3 { margin: 0; font-size: 0.95rem; font-weight: 600; }
+.ui-card-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+/* A grid inside a card: the card draws the frame, the grid only a top rule. */
+.ui-card > div.dg { border: 0; border-top: 1px solid var(--p-content-border-color); border-radius: 0 0 var(--p-border-radius-xl) var(--p-border-radius-xl); }
+.ui-info { font-size: 0.8rem; color: var(--p-text-muted-color); cursor: help; }
+kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 1px 5px;
+  font: 500 0.75rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-align: center;
+  color: var(--p-text-color);
+  background: var(--p-content-hover-background);
+  border: 1px solid var(--p-content-border-color);
+  border-radius: 4px;
+}
+
+/*
+ * App tokens. Built only from the palettes in tokens.ts (--p-primary-*, --p-accent-*, --p-surface-*) and PrimeVue's
+ * fixed status hues, so a new brand there restyles all of this. Components use these, never raw colours.
+ */
+:root {
+  /* Plan A is the primary colour, plan B the accent: every chip, lane, dot and spine. */
+  --side-a: var(--p-primary-500);
+  --side-a-soft: var(--p-primary-50);
+  --side-a-ink: var(--p-primary-700);
+  --side-b: var(--p-accent-500);
+  --side-b-soft: var(--p-accent-50);
+  --side-b-ink: var(--p-accent-800);
+  --good: var(--p-green-600);
+  --good-soft: var(--p-green-50);
+  --good-ink: var(--p-green-700);
+  --bad: var(--p-red-600);
+  --bad-soft: var(--p-red-50);
+  --bad-ink: var(--p-red-700);
+  --today: var(--p-green-600);
+  /* Out of date: a plan whose inputs changed since. */
+  --warn: var(--p-yellow-600);
+  --warn-soft: var(--p-yellow-50);
+  --warn-ink: var(--p-yellow-800);
+  /*
+   * The accent, for small marks only, never a button or a large fill: the logo, card links, the current step,
+   * spinners, empty-state icons, a hovered plan card, selected text. Ink is the accent dark enough to read as text.
+   */
+  --accent: var(--p-accent-500);
+  --accent-ink: var(--p-accent-600);
+  --accent-fg: var(--p-surface-0);
+}
+.app-dark {
+  --side-a: var(--p-primary-300);
+  --side-a-soft: color-mix(in srgb, var(--p-primary-400) 22%, transparent);
+  --side-a-ink: var(--p-primary-100);
+  --side-b: var(--p-accent-500);
+  --side-b-soft: color-mix(in srgb, var(--p-accent-500) 18%, transparent);
+  --side-b-ink: var(--p-accent-200);
+  --good: var(--p-green-400);
+  --good-soft: color-mix(in srgb, var(--p-green-500) 18%, transparent);
+  --good-ink: var(--p-green-300);
+  --bad: var(--p-red-400);
+  --bad-soft: color-mix(in srgb, var(--p-red-500) 18%, transparent);
+  --bad-ink: var(--p-red-300);
+  --today: var(--p-green-500);
+  --accent-ink: var(--p-accent-400);
+  --warn: var(--p-yellow-400);
+  --warn-soft: color-mix(in srgb, var(--p-yellow-500) 16%, transparent);
+  --warn-ink: var(--p-yellow-200);
+}
+.ab {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid;
+  border-radius: 5px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.ab-a { color: var(--side-a-ink); background: var(--side-a-soft); border-color: var(--side-a); }
+.ab-b { color: var(--side-b-ink); background: var(--side-b-soft); border-color: var(--side-b); }
+
+/* Small status tags, like shadcn's badge. */
+.ui-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  border-radius: 6px;
+}
+.ui-tag.good { color: var(--good-ink); background: var(--good-soft); }
+.ui-tag.bad { color: var(--bad-ink); background: var(--bad-soft); }
+.ui-tag.same { color: var(--p-text-muted-color); background: var(--p-content-hover-background); }
+
+/* Plain read-only tables in cards. */
+.ui-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ui-table th {
+  padding: 8px 12px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--p-text-muted-color);
+  border-top: 1px solid var(--p-content-border-color);
+  border-bottom: 1px solid var(--p-content-border-color);
+}
+.ui-table td { padding: 8px 12px; white-space: nowrap; border-bottom: 1px solid var(--p-content-border-color); }
+.ui-table tbody tr:last-child td { border-bottom: 0; }
+.ui-table tbody tr:hover td { background: var(--p-content-hover-background); }
+.ui-dot { display: inline-block; flex: none; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; }
+
+/* Briefly rings a section a link jumped to. */
+@keyframes ui-flash { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--p-primary-color) 45%, transparent); } }
+.ui-flash { animation: ui-flash 1.4s ease-out; }
+@media (prefers-reduced-motion: reduce) { .ui-flash { animation: none; } }
