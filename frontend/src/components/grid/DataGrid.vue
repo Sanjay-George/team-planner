@@ -216,7 +216,6 @@ const selectFor = ref<{ row: GridRow; col: GridColumn } | null>(null)
 
 function editText(col: GridColumn, v: unknown) {
   if (col.type === 'number') return formatNumber(v as number | null)
-  if (col.type === 'color') return (v as string | null) || '#888888'
   return v == null ? '' : String(v)
 }
 
@@ -239,15 +238,18 @@ function startEdit(typed?: string) {
     if (el) selectPop.value?.show({ currentTarget: el } as unknown as Event, el)
     return
   }
-  const value = typed !== undefined && col.type !== 'date' && col.type !== 'color' ? typed : editText(col, props.get(row, col))
+  if (col.type === 'color') {
+    colorFor.value = { row, col }
+    if (el) colorPop.value?.show({ currentTarget: el } as unknown as Event, el)
+    return
+  }
+  const value = typed !== undefined && col.type !== 'date' ? typed : editText(col, props.get(row, col))
   editing.value = { rowId: row.id, colKey: col.key, value, typed: typed !== undefined, invalid: false }
   nextTick(() => {
     const input = editorEl.value
     if (!input) return
     input.focus({ preventScroll: true })
-    if (col.type === 'color') {
-      try { input.showPicker() } catch { /* not supported */ }
-    } else if (typed === undefined && col.type !== 'date') {
+    if (typed === undefined && col.type !== 'date') {
       input.select()
     }
   })
@@ -335,6 +337,39 @@ function onSelectShow() {
 function onSelectHide() {
   selectFor.value = null
   focusRoot()
+}
+
+// Colour cells pick from the column's swatches: arrows move, Enter or Space picks, Esc closes.
+const colorPop = ref<InstanceType<typeof Popover>>()
+const colorFor = ref<{ row: GridRow; col: GridColumn } | null>(null)
+const SWATCH_COLS = 10
+const swatchEls = () => [...document.querySelectorAll<HTMLElement>('.dg-color-pop .dg-swatch-btn')]
+
+function onColorPick(value: unknown) {
+  const s = colorFor.value
+  if (s && value !== props.get(s.row, s.col)) props.set(s.row, s.col, value)
+  colorPop.value?.hide()
+}
+
+function onColorShow() {
+  nextTick(() => {
+    const els = swatchEls()
+    ;(els.find(b => b.getAttribute('aria-checked') === 'true') ?? els[0])?.focus({ preventScroll: true })
+  })
+}
+
+function onColorHide() {
+  colorFor.value = null
+  focusRoot()
+}
+
+function onSwatchKey(e: KeyboardEvent) {
+  const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: SWATCH_COLS, ArrowUp: -SWATCH_COLS }[e.key]
+  if (!step) return
+  e.preventDefault()
+  const els = swatchEls()
+  const i = els.indexOf(document.activeElement as HTMLElement)
+  els[Math.min(els.length - 1, Math.max(0, i + step))]?.focus()
 }
 
 /** A typed character on a select cell picks the first option starting with it ("2" picks P2). */
@@ -762,10 +797,9 @@ defineExpose<GridApi>({
               </span>
               <input v-if="isEditing(row, c)" :ref="setEditor" v-model="editing!.value" class="dg-editor"
                      :class="{ 'dg-editor-invalid': editing!.invalid }"
-                     :type="c.type === 'date' ? 'date' : c.type === 'color' ? 'color' : 'text'"
+                     :type="c.type === 'date' ? 'date' : 'text'"
                      :inputmode="c.type === 'number' ? 'decimal' : undefined"
-                     @keydown.stop="onEditorKey" @paste.stop="onEditorPaste" @blur="commitEdit('none', true)"
-                     @change="c.type === 'color' && commitEdit('none')" />
+                     @keydown.stop="onEditorKey" @paste.stop="onEditorPaste" @blur="commitEdit('none', true)" />
               <template v-else-if="row.kind === 'new'">
                 <span v-if="ci === 0" class="dg-new"><i class="pi pi-plus" /> {{ newPlaceholder ?? 'Add…' }}</span>
               </template>
@@ -778,6 +812,7 @@ defineExpose<GridApi>({
               </span>
               <span v-else-if="c.type === 'color'" class="dg-color">
                 <span class="dg-swatch" :style="{ background: (get(row, c) as string) || 'transparent' }" />
+                <i v-if="!isReadonly(row, c, ci)" class="pi pi-chevron-down" />
               </span>
               <span v-else-if="c.type === 'select'" class="dg-select">
                 <span><s v-if="wasOf(row, c) !== undefined" class="dg-was">{{ wasOf(row, c) }}</s>{{ display(row, c) }}</span>
@@ -806,6 +841,15 @@ defineExpose<GridApi>({
     <Listbox v-if="selectFor" :options="selectFor.col.options" option-label="label" option-value="value"
              :model-value="get(selectFor.row, selectFor.col)" class="dg-listbox"
              @update:model-value="onSelectPick" />
+  </Popover>
+  <Popover ref="colorPop" class="dg-color-pop" @show="onColorShow" @hide="onColorHide">
+    <div v-if="colorFor" class="dg-swatches" role="radiogroup" aria-label="Colour" @keydown="onSwatchKey">
+      <button v-for="o in colorFor.col.options" :key="o.value" v-tooltip.top="o.label" type="button" class="dg-swatch-btn"
+              role="radio" :aria-checked="o.value === get(colorFor.row, colorFor.col)" :aria-label="o.label"
+              :style="{ background: o.value as string }" @click="onColorPick(o.value)">
+        <i v-if="o.value === get(colorFor.row, colorFor.col)" class="pi pi-check" />
+      </button>
+    </div>
   </Popover>
 </template>
 
@@ -893,7 +937,6 @@ td.dg-active.dg-error { box-shadow: inset 0 0 0 2px var(--bad); }
   background: var(--p-content-background);
   text-align: inherit;
 }
-.dg-editor[type='color'] { padding: 4px; }
 .dg-editor-invalid { outline-color: var(--bad); animation: dg-shake 0.2s; }
 @keyframes dg-shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 .dg-section-row td {
@@ -929,6 +972,24 @@ tr.dg-off td:not(.dg-center) { color: var(--p-text-muted-color); }
 tr.dg-off td:not(.dg-center) > * { opacity: 0.6; }
 tr.dg-off td.dg-center + td .dg-text { text-decoration: line-through; }
 .dg-swatch { display: inline-block; width: 18px; height: 18px; border-radius: var(--radius); vertical-align: middle; border: 1px solid var(--p-content-border-color); }
+.dg-color { display: flex; justify-content: space-between; align-items: center; }
+.dg-color .pi { font-size: 0.8rem; color: var(--p-text-muted-color); }
+.dg-swatches { display: grid; grid-template-columns: repeat(10, 24px); gap: 6px; }
+.dg-swatch-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: #fff;
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.dg-swatch-btn:hover { box-shadow: 0 0 0 2px var(--p-content-background), 0 0 0 3px var(--p-text-muted-color); }
+.dg-swatch-btn:focus-visible { outline: var(--focus); outline-offset: 2px; }
+.dg-swatch-btn[aria-checked='true'] { box-shadow: 0 0 0 2px var(--p-content-background), 0 0 0 3px var(--p-text-color); }
+.dg-swatch-btn .pi { font-size: 0.7rem; font-weight: 700; }
 .dg-empty { color: var(--p-text-muted-color); opacity: 0.7; }
 .dg-select { display: flex; justify-content: space-between; align-items: center; }
 .dg-select .pi { font-size: 0.8rem; color: var(--p-text-muted-color); }

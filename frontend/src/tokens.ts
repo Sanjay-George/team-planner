@@ -24,6 +24,25 @@ export const BRAND = {
  */
 export const RADIUS = '2px'
 
+/**
+ * The colours a project can have, picked from swatches rather than a full spectrum. Two rows of ten in hue order:
+ * clear colours, then deeper ones. Each is dark enough for white text on a timeline bar.
+ */
+export const PROJECT_PALETTE = [
+  { name: 'Red', value: '#dc2626' }, { name: 'Orange', value: '#ea580c' }, { name: 'Amber', value: '#d97706' },
+  { name: 'Mustard', value: '#ca8a04' }, { name: 'Lime', value: '#65a30d' }, { name: 'Green', value: '#16a34a' },
+  { name: 'Teal', value: '#0d9488' }, { name: 'Cyan', value: '#0891b2' }, { name: 'Blue', value: '#2563eb' },
+  { name: 'Indigo', value: '#4f46e5' },
+  { name: 'Violet', value: '#7c3aed' }, { name: 'Purple', value: '#9333ea' }, { name: 'Magenta', value: '#c026d3' },
+  { name: 'Pink', value: '#db2777' }, { name: 'Rose', value: '#e11d48' }, { name: 'Wine', value: '#9f1239' },
+  { name: 'Brown', value: '#92400e' }, { name: 'Forest', value: '#166534' }, { name: 'Petrol', value: '#155e75' },
+  { name: 'Slate', value: '#475569' },
+]
+
+/** The colours new projects get in turn, spread around the wheel so neighbours differ. */
+export const PROJECT_COLORS = ['Indigo', 'Cyan', 'Green', 'Amber', 'Red', 'Violet', 'Pink', 'Teal', 'Lime', 'Orange']
+  .map(n => PROJECT_PALETTE.find(c => c.name === n)!.value)
+
 export const SHADES: Shade[] = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
 
 /**

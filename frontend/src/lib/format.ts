@@ -76,6 +76,3 @@ export function toTsv(rows: string[][]): string {
   return rows.map(r => r.map(c => (/[\t\n"]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join('\t')).join('\n')
 }
 
-export const PROJECT_COLORS = [
-  '#4f46e5', '#0891b2', '#16a34a', '#d97706', '#dc2626', '#7c3aed', '#db2777', '#0d9488', '#65a30d', '#ea580c',
-]

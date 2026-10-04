@@ -13,6 +13,7 @@ export interface GridColumn {
   /** Label of a header spanning consecutive columns with the same group. */
   group?: string
   width?: number
+  /** A select's choices, or a colour column's swatches (label: colour name, value: hex). */
   options?: GridOption[]
   help?: string
   sticky?: boolean

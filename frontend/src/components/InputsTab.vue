@@ -10,7 +10,8 @@ import Popover from 'primevue/popover'
 import { useToast } from 'primevue/usetoast'
 import { uuid, type Group, type Task } from '../api'
 import { baseline, demandIn, leftOut, type Out } from '../lib/alternative'
-import { formatDate, formatNumber, PROJECT_COLORS } from '../lib/format'
+import { formatDate, formatNumber } from '../lib/format'
+import { PROJECT_COLORS, PROJECT_PALETTE } from '../tokens'
 import { taskDays, DEFAULT_PARALLEL_PCT, PARALLEL_HELP } from '../lib/people'
 import { daysCol, dependentsOf, issueKey, PARALLEL_COL, peopleCol, type Issue, type Table } from '../lib/validate'
 import { useAlternative, useScenario } from '../store'
@@ -224,7 +225,7 @@ const projectColumns = computed<GridColumn[]>(() => [
     key: 'earliestStart', header: 'Not before', type: 'date', width: 132,
     help: 'Optional. No work on this project starts before this date.',
   },
-  { key: 'color', header: 'Color', type: 'color', width: 64 },
+  { key: 'color', header: 'Color', type: 'color', width: 64, options: PROJECT_PALETTE.map(c => ({ label: c.name, value: c.value })) },
 ])
 const projectRows = computed<GridRow[]>(() => [
   ...doc.value.projects.map(p => ({ id: p.id, kind: 'data' as const, off: mode === 'b' && !!p.excluded })),
