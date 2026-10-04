@@ -1,4 +1,4 @@
-import { workingDaysBetween, type PlanResult } from '../../api'
+import { workingDaysBetween, type Holiday, type PlanResult } from '../../api'
 import { utilisation } from './insights'
 
 /** A project or task deadline and how the plan meets it. Matched between A and B by key. */
@@ -50,9 +50,9 @@ export function teamShare(r: PlanResult, groupKey: string): number | null {
   return g ? utilisation(r, g.groupId) : null
 }
 
-/** Working days from A's date to B's: negative when B is earlier. Null when either is missing. */
-export function dayChange(a: string | null | undefined, b: string | null | undefined): number | null {
-  return a && b ? workingDaysBetween(a, b) : null
+/** Working days from A's date to B's, without the plan's holidays: negative when B is earlier. Null when either is missing. */
+export function dayChange(a: string | null | undefined, b: string | null | undefined, holidays?: Holiday[] | null): number | null {
+  return a && b ? workingDaysBetween(a, b, holidays) : null
 }
 
 export const percent = (share: number | null) => (share === null ? '—' : `${Math.round(share * 100)}%`)

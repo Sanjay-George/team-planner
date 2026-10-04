@@ -66,7 +66,7 @@ const finishes = computed(() => {
     return {
       key: p.projectKey, name: p.name,
       color: props.doc.projects.find(x => x.key === p.projectKey)?.color ?? 'var(--side-a)',
-      a: p.finishDay, b: q?.finishDay ?? null, finish: p.finish, change: dayChange(p.finish, q?.finish), out: !q,
+      a: p.finishDay, b: q?.finishDay ?? null, finish: p.finish, change: dayChange(p.finish, q?.finish, props.a.holidays), out: !q,
     }
   })
   const max = Math.max(1, ...rows.flatMap(r => [r.a ?? 0, r.b ?? 0])) + 1
@@ -82,7 +82,7 @@ const finishes = computed(() => {
         <template v-if="cmp"><span class="from">{{ shortDate(a.endDate) }} →</span><span class="to">{{ formatDate(b!.endDate) || '—' }}</span></template>
         <span v-else class="to">{{ formatDate(a.endDate) || '—' }}</span>
       </div>
-      <ChangeTag v-if="cmp" :days="dayChange(a.endDate, b!.endDate)" long />
+      <ChangeTag v-if="cmp" :days="dayChange(a.endDate, b!.endDate, a.holidays)" long />
       <span v-if="outOfB" class="without">B without {{ outOfB }} {{ outOfB === 1 ? 'task' : 'tasks' }}</span>
       <button type="button" class="card-link" @click="emit('show', 'projects')">Projects <i class="pi pi-arrow-down" /></button>
     </div>

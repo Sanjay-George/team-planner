@@ -137,7 +137,9 @@ export function sleep(ms: number) {
 }
 
 /** Working days from a to b (positive when b is later), Mon–Fri. */
-export function workingDaysBetween(a: string, b: string): number {
+/** Working days from {@code a} to {@code b}: Mon–Fri, without {@code holidays}; negative when {@code b} is earlier. */
+export function workingDaysBetween(a: string, b: string, holidays?: Holiday[] | null): number {
+  const off = (iso: string) => (holidays ?? []).some(h => h.from <= iso && iso <= h.to)
   const sign = b >= a ? 1 : -1
   let [from, to] = sign > 0 ? [a, b] : [b, a]
   const d = new Date(from + 'T00:00:00Z')
@@ -146,7 +148,7 @@ export function workingDaysBetween(a: string, b: string): number {
   while (d < end) {
     d.setUTCDate(d.getUTCDate() + 1)
     const w = d.getUTCDay()
-    if (w !== 0 && w !== 6) n++
+    if (w !== 0 && w !== 6 && !off(d.toISOString().slice(0, 10))) n++
   }
   return sign * n
 }

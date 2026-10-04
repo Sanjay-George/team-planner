@@ -64,7 +64,7 @@ const lateText = (d: DeadlineRow) => (d.finish ? `${d.late} ${d.late === 1 ? 'da
                 <td v-if="!p.b" colspan="2"><span class="ui-tag same">not in B</span></td>
                 <template v-else>
                   <td>{{ formatDate(p.b.finish) || '—' }}</td>
-                  <td><ChangeTag :days="dayChange(p.a.finish, p.b.finish)" /></td>
+                  <td><ChangeTag :days="dayChange(p.a.finish, p.b.finish, a.holidays)" /></td>
                 </template>
               </template>
             </tr>
