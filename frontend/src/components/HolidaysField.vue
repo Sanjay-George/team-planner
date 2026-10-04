@@ -77,7 +77,7 @@ function sort() {
                     size="small" :disabled="readonly" class="range" aria-label="Days"
                     @update:model-value="v => setRange(h, v as Date[])" @hide="dropDraft(h)" />
         <InputText v-model="h.name" placeholder="Name" size="small" :disabled="readonly" class="name" aria-label="Name" />
-        <Button v-if="!readonly" icon="pi pi-times" text rounded size="small" severity="secondary" aria-label="Remove"
+        <Button v-if="!readonly" icon="pi pi-times" text size="small" severity="secondary" aria-label="Remove"
                 @click="remove(h)" />
       </div>
       <p v-if="readonly && !holidays.length" class="none">None</p>

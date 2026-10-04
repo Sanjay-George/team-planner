@@ -77,7 +77,7 @@ const finishes = computed(() => {
 <template>
   <div class="cards">
     <div class="ui-card stat done">
-      <div class="label">Everything done</div>
+      <div class="label ui-label">Everything done</div>
       <div class="value">
         <template v-if="cmp"><span class="from">{{ shortDate(a.endDate) }} →</span><span class="to">{{ formatDate(b!.endDate) || '—' }}</span></template>
         <span v-else class="to">{{ formatDate(a.endDate) || '—' }}</span>
@@ -88,7 +88,7 @@ const finishes = computed(() => {
     </div>
 
     <div class="ui-card stat deadlines">
-      <div class="label">Deadlines met</div>
+      <div class="label ui-label">Deadlines met</div>
       <div class="value">
         <template v-if="cmp"><span class="from">{{ deadlineText(deadlines.a) }} →</span><span class="to">{{ deadlineTextB }}</span></template>
         <span v-else class="to" :class="{ bad: deadlines.a.met < deadlines.a.total }">{{ deadlineText(deadlines.a) }}</span>
@@ -101,7 +101,7 @@ const finishes = computed(() => {
 
     <div class="ui-card busy">
       <div class="stat">
-        <div class="label">Busiest team</div>
+        <div class="label ui-label">Busiest team</div>
         <div v-if="busiest" class="value">
           <template v-if="cmp"><span class="from">{{ busiest.name }} {{ percent(busiest.a) }} →</span><span class="to">{{ percent(busiest.b) }}</span></template>
           <span v-else class="to">{{ busiest.name }} {{ percent(busiest.a) }}</span>
@@ -122,7 +122,7 @@ const finishes = computed(() => {
     </div>
 
     <div class="ui-card finish">
-      <div class="label">
+      <div class="label ui-label">
         Project finish
         <template v-if="cmp">
           <span class="key"><i class="kdot" style="background: var(--side-a)" />A</span>
@@ -167,21 +167,21 @@ const finishes = computed(() => {
 .deadlines { grid-area: deadlines; }
 .busy { grid-area: busy; display: flex; gap: 24px; }
 .finish { grid-area: finish; }
-.stat { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 16px; }
+.stat { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 16px; }
 .busy .stat { flex: none; min-width: 9rem; padding-right: 0; }
 .teams { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 12px 16px 12px 0; }
 .trow { display: grid; grid-template-columns: minmax(0, 7rem) 1fr auto; align-items: center; gap: 10px; font-size: 0.78rem; }
 .tname { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--p-text-muted-color); }
-.bar { position: relative; height: 6px; border-radius: 3px; background: var(--p-content-hover-background); }
-.bar i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 3px; }
+.bar { position: relative; height: 6px; border-radius: var(--radius); background: var(--p-content-hover-background); }
+.bar i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: var(--radius); }
 .bar i.one { background: color-mix(in srgb, var(--p-primary-color) 70%, transparent); }
 .bar i.b { background: var(--side-b); }
 .bar .tick { position: absolute; top: -3px; width: 2px; height: 12px; margin-left: -1px; border-radius: 1px; background: var(--side-a); }
 .tval { font-variant-numeric: tabular-nums; text-align: right; }
-.label { display: flex; align-items: center; gap: 12px; font-size: 0.8rem; color: var(--p-text-muted-color); }
+.label { display: flex; align-items: center; gap: 12px; }
 .value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
 .from { font-size: 0.85rem; color: var(--p-text-muted-color); }
-.to { font-size: 1.2rem; font-weight: 650; letter-spacing: -0.01em; }
+.to { font-size: 1.375rem; font-weight: 600; letter-spacing: -0.02em; }
 .to.bad { color: var(--bad); }
 .card-link {
   display: inline-flex;
@@ -198,20 +198,20 @@ const finishes = computed(() => {
   cursor: pointer;
 }
 .card-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-.card-link:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent); border-radius: 4px; }
+.card-link:focus-visible { outline: var(--focus); border-radius: var(--radius); }
 .card-link .pi { font-size: 0.7rem; transition: transform 0.15s; }
 .card-link:hover .pi { transform: translateY(2px); }
-.finish { display: flex; flex-direction: column; padding: 12px 16px; }
+.finish { display: flex; flex-direction: column; padding: 14px 16px; }
 .finish .label { margin-bottom: 6px; }
 .frows { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; }
-.key { display: inline-flex; align-items: center; gap: 5px; }
-.kdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.key { display: inline-flex; align-items: center; gap: 5px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.kdot { display: inline-block; width: 8px; height: 8px; border-radius: calc(var(--radius) / 2); }
 .frow { display: grid; grid-template-columns: minmax(0, 170px) 1fr 64px; align-items: center; gap: 10px; height: 22px; font-size: 0.8rem; }
 .fname { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .line { position: relative; height: 100%; }
 .line::before { content: ''; position: absolute; top: 50%; left: 0; right: 0; border-top: 1px dashed var(--p-content-border-color); }
 .span { position: absolute; top: 50%; height: 2px; margin-top: -1px; background: var(--p-text-muted-color); opacity: 0.5; }
-.dot { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; }
+.dot { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: calc(var(--radius) / 2); }
 .dot.a { background: var(--side-a); }
 .dot.b { background: var(--side-b); }
 .fval { text-align: right; font-variant-numeric: tabular-nums; }

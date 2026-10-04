@@ -7,7 +7,7 @@ import PlanTimeline from './plan/PlanTimeline.vue'
 import SummaryCards from './plan/SummaryCards.vue'
 
 /**
- * The Plan step: summary cards, the timeline and the tables. In Compare ({@code runB} given) every part shows A and B
+ * The Schedule step: summary cards, the timeline and the tables. In Compare ({@code runB} given) every part shows A and B
  * together; the page loads and solves both runs.
  */
 const props = defineProps<{
@@ -49,7 +49,7 @@ const unfinished = computed(() => Math.max(a.value?.unfinishedTasks ?? 0, b.valu
     </div>
     <div v-else-if="!a && !loading" class="empty">
       <i class="pi pi-calendar" />
-      <p>No plan yet.</p>
+      <p>No schedule yet.</p>
     </div>
 
     <template v-if="a">
@@ -67,7 +67,7 @@ const unfinished = computed(() => Math.max(a.value?.unfinishedTasks ?? 0, b.valu
   text-align: center;
   color: var(--p-text-muted-color);
   border: 1px dashed var(--p-content-border-color);
-  border-radius: var(--p-border-radius-xl);
+  border-radius: var(--radius);
 }
 .empty .pi { font-size: 1.6rem; color: var(--accent); }
 </style>

@@ -202,7 +202,7 @@ function sideStatus(p: typeof planA, s: ScenarioStore): PlanStatus {
   return r.run.stale || s.dirty ? 'stale' : 'ok'
 }
 
-const STALE = 'Inputs changed after this plan was made'
+const STALE = 'Setup changed after this schedule was made'
 const status = computed<{ status: PlanStatus; text: string }>(() => {
   const a = sideStatus(planA, store)
   if (!compare.value) {
@@ -302,14 +302,14 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
               label="Save B as new plan" icon="pi pi-clone" severity="secondary" outlined size="small" :loading="copying"
               :disabled="!alt.doc || altLoading || solving || !changes" @click="saveBAsPlan" />
       <SaveStatus :store="active" />
-      <Button v-tooltip.bottom="'Undo (Ctrl/⌘+Z)'" icon="pi pi-undo" text rounded severity="secondary" aria-label="Undo"
+      <Button v-tooltip.bottom="'Undo (Ctrl/⌘+Z)'" icon="pi pi-undo" text severity="secondary" aria-label="Undo"
               :disabled="!active.canUndo" @click="active.undo()" />
-      <Button v-tooltip.bottom="'Redo (Ctrl/⌘+Shift+Z)'" icon="pi pi-refresh" text rounded severity="secondary" aria-label="Redo"
+      <Button v-tooltip.bottom="'Redo (Ctrl/⌘+Shift+Z)'" icon="pi pi-refresh" text severity="secondary" aria-label="Redo"
               :disabled="!active.canRedo" @click="active.redo()" />
     </header>
 
     <StepBar :section="section" :compare="compare" :solving="solving" :elapsed="elapsed"
-             :status="status.status" :status-text="status.text" :issues="active.issues" :server-errors="active.serverErrors"
+             :status="status.status" :status-text="status.text" :loading="planA.loading.value || (compare && planB.loading.value)" :issues="active.issues" :server-errors="active.serverErrors"
              @select="go" @plan="plan" @stop="stop" @issue="showIssue" />
 
     <Message v-if="error" severity="error" class="page-error">{{ error }}</Message>
@@ -359,7 +359,7 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
   color: var(--p-text-color);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: var(--p-border-radius-md);
+  border-radius: var(--radius);
   padding: 2px 6px;
   margin-left: -7px;
   max-width: 40vw;
@@ -376,8 +376,7 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
   overflow: hidden;
   background: var(--p-content-background);
   border: 1px solid var(--p-content-border-color);
-  border-radius: var(--p-border-radius-lg);
-  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  border-radius: var(--radius);
 }
 .ab-seg button {
   display: inline-flex;
@@ -393,7 +392,7 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
 }
 .ab-seg button + button { border-left: 1px solid var(--p-content-border-color); }
 .ab-seg button:hover { color: var(--p-text-color); }
-.ab-seg button:focus-visible { outline: 3px solid color-mix(in srgb, var(--p-primary-color) 50%, transparent); outline-offset: -3px; }
+.ab-seg button:focus-visible { outline: var(--focus); outline-offset: -3px; }
 .ab-seg button.on { color: var(--p-text-color); }
 .ab-seg button.a.on { background: var(--side-a-soft); }
 .ab-seg button.b.on { background: var(--side-b-soft); }
@@ -409,7 +408,7 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
   color: var(--side-b-ink);
   background: var(--side-b-soft);
   border: 1px solid var(--side-b);
-  border-radius: 9px;
+  border-radius: var(--radius);
 }
 /* A coloured spine shows which side the inputs are: the A colour or the B colour. */
 .spine { margin-left: -17px; padding-left: 14px; border-left: 3px solid transparent; }

@@ -88,10 +88,10 @@ function nextMode() {
         <span class="logo"><i class="pi pi-th-large" /></span>
         <span v-if="!collapsed">Team Planner</span>
       </router-link>
-      <Button v-if="!collapsed" v-tooltip.bottom="'Collapse the sidebar'" icon="pi pi-angle-double-left" text rounded
+      <Button v-if="!collapsed" v-tooltip.bottom="'Collapse the sidebar'" icon="pi pi-angle-double-left" text
               size="small" severity="secondary" aria-label="Collapse the sidebar" @click="collapsed = true" />
     </div>
-    <Button v-if="collapsed" v-tooltip.right="'Expand the sidebar'" icon="pi pi-angle-double-right" text rounded
+    <Button v-if="collapsed" v-tooltip.right="'Expand the sidebar'" icon="pi pi-angle-double-right" text
             size="small" severity="secondary" class="expand" aria-label="Expand the sidebar" @click="collapsed = false" />
 
     <div class="actions">
@@ -114,14 +114,14 @@ function nextMode() {
             </span>
           </template>
         </router-link>
-        <Button v-if="!collapsed" icon="pi pi-ellipsis-h" text rounded size="small" class="item-menu"
+        <Button v-if="!collapsed" icon="pi pi-ellipsis-h" text size="small" class="item-menu"
                 aria-label="Plan actions" @click="openMenu($event, s)" />
       </div>
       <p v-if="list.loaded && !list.items.length && !collapsed" class="none">No plans yet.</p>
     </nav>
 
     <div class="footer">
-      <Button v-if="collapsed" v-tooltip.right="`${currentMode.label} (click to change)`" :icon="currentMode.icon" text rounded
+      <Button v-if="collapsed" v-tooltip.right="`${currentMode.label} (click to change)`" :icon="currentMode.icon" text
               size="small" severity="secondary" aria-label="Color mode" @click="nextMode" />
       <SelectButton v-else v-model="colorMode" :options="modes" option-label="label" option-value="value" data-key="value" :allow-empty="false"
                     size="small" aria-label="Color mode">
@@ -165,7 +165,7 @@ function nextMode() {
   place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--accent);
   color: var(--accent-fg);
 }
@@ -180,7 +180,7 @@ function nextMode() {
   color: var(--p-text-muted-color);
 }
 .list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-.item { display: flex; align-items: center; border-radius: 8px; }
+.item { display: flex; align-items: center; border-radius: var(--radius); }
 .item:hover { background: var(--p-content-hover-background); }
 .item.active { background: var(--p-highlight-background); }
 .item-link { flex: 1; min-width: 0; padding: 8px; text-decoration: none; color: var(--p-text-color); }
@@ -203,7 +203,7 @@ function nextMode() {
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   font-size: 0.8rem;
   font-weight: 650;
   background: var(--p-content-hover-background);

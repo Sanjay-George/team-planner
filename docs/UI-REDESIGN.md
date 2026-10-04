@@ -53,7 +53,7 @@ flowchart LR
 flowchart TD
     subgraph shell [ScenarioPage.vue]
         HEAD[Title row<br/>name · Base / Compare · Saved · undo / redo]
-        STEP[StepBar.vue<br/>1 Input · Plan or Stop button · 2 Plan + status]
+        STEP[StepBar.vue<br/>Setup › Plan or Stop button › Schedule + status]
     end
     HEAD --> STEP
     STEP --> IN[InputsTab.vue<br/>mode: base / b / a-view]
@@ -83,6 +83,7 @@ flowchart TD
 | Question | Options | Decision |
 |---|---|---|
 | Switch between Input and Plan | Step bar · in-page icon rail · one long page | **Step bar** — reads as a flow, puts the Plan button on the seam between the two steps, and avoids a second sidebar |
+| Step names (user, 2026-10-04) | Input / Plan · Setup / Schedule | **Setup › Plan › Schedule** — the button keeps the verb Plan, so the steps need their own names. Routes stay `/input` and `/plan`; the code keeps the section names `input` and `plan` |
 | Input layout | Lists on top + tasks full width · side column · chips | **Teams beside Projects on top, Tasks full width** — keeps spreadsheet editing everywhere and gives tasks the width they need for team columns |
 | Compare timeline | Paired lanes · overlay · two stacked panes (today) | **Paired lanes, with Overlay as a switch** — keeps all the information in one scroll |
 | Home | Cards with a mini timeline · table | **Cards** — suits a handful to a few dozen plans |
@@ -103,10 +104,10 @@ flowchart TD
 ### Shared shell
 
 - **Title row** — editable plan name · `SelectButton` Base / Compare (Compare shows small A and B chips) · spacer · `SaveStatus` · undo · redo. Undo and redo act on B's store in Compare and on A's store in Base.
-- **Step bar** (`components/shell/StepBar.vue`, new) — one compact group on the left, each step as wide as its content (not stretched across the page):
-  - **Left: `1 Input`.** It shows a red count badge only when there are validation problems. Clicking the badge opens a popover listing them, and each entry jumps to its cell (today's `showIssue`). This replaces the big "Changes aren't saved until…" box.
-  - **Middle, on the seam: the Plan button.** It reads `Plan` in Base and `Plan A & B` in Compare. While solving it turns into **`Stop · 12 s`** (secondary style, red stop icon). Stopping keeps the best plan so far, as today.
-  - **Right: `2 Plan` plus one status icon.** The icon shows up to date (green check), out of date (yellow warning: "Inputs changed after this plan was made"), planning (spinner), failed (red), or nothing when there is no plan yet. This replaces "Planned x ago" and the stale `Message`.
+- **Step bar** (`components/shell/StepBar.vue`, new) — one compact flow on the left, `Setup › [Plan] › Schedule`, each step as wide as its content (not stretched across the page). No step numbers; the chevrons give the order:
+  - **Left: `Setup`.** It shows a red count badge only when there are validation problems. Clicking the badge opens a popover listing them, and each entry jumps to its cell (today's `showIssue`). This replaces the big "Changes aren't saved until…" box.
+  - **Middle, between chevrons: the Plan button**, small and outlined. Grey while the plan is up to date; navy outline, text and faint tint when there is something to plan (no plan yet, inputs changed, or planning failed). It reads `Plan` in Base and `Plan A & B` in Compare. While solving it turns into **`Stop 12 s`** (same outline, red stop icon). Stopping keeps the best schedule so far, as today.
+  - **Right: `Schedule` plus one status icon.** The icon shows up to date (green check), out of date (yellow warning: "Setup changed after this schedule was made"), planning (spinner), failed (red), or nothing when there is no plan yet. This replaces "Planned x ago" and the stale `Message`.
 - **No summary text under either step** — the user explicitly rejected lines like "3 teams · 4 projects · 15 tasks" and "B differs from A in 3 places".
 
 ### Input (Base)

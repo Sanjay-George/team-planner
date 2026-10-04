@@ -1290,10 +1290,10 @@ defineExpose({ showLoad })
         <span v-if="noMatch" class="tl-nomatch">No match</span>
         <button type="button" class="tl-search-x" aria-label="Close search" @click="closeSearch"><i class="pi pi-times" /></button>
       </span>
-      <Button v-else v-tooltip.bottom="'Find a task (/)'" icon="pi pi-search" text rounded severity="secondary" size="small"
+      <Button v-else v-tooltip.bottom="'Find a task (/)'" icon="pi pi-search" text severity="secondary" size="small"
               aria-label="Find a task" @click="openSearch" />
       <Button v-tooltip.bottom="allCollapsed ? 'Show tasks' : view === 'project' ? 'Projects only' : 'Teams only'"
-              :icon="allCollapsed ? 'pi pi-angle-double-down' : 'pi pi-angle-double-up'" text rounded size="small" severity="secondary"
+              :icon="allCollapsed ? 'pi pi-angle-double-down' : 'pi pi-angle-double-up'" text size="small" severity="secondary"
               :class="{ 'tl-on': allCollapsed }" :aria-pressed="allCollapsed"
               :aria-label="view === 'project' ? 'Projects only' : 'Teams only'" @click="toggleAll" />
       <Button v-if="cmp && view === 'project'" v-tooltip.bottom="'Only tasks that start or end on other days in B'"
@@ -1311,7 +1311,7 @@ defineExpose({ showLoad })
                     :allow-empty="false" aria-label="Zoom" @update:model-value="choosePreset" />
       <i v-tooltip.bottom="KEYS" class="pi pi-question-circle ui-info tl-keys" aria-label="Keyboard and mouse" />
       <Button v-tooltip.bottom="full ? 'Exit full screen (F or Esc)' : 'Full screen (F)'" :icon="full ? 'pi pi-window-minimize' : 'pi pi-window-maximize'"
-              text rounded severity="secondary" size="small" :aria-label="full ? 'Exit full screen' : 'Full screen'" @click="full = !full" />
+              text severity="secondary" size="small" :aria-label="full ? 'Exit full screen' : 'Full screen'" @click="full = !full" />
     </div>
 
     <div class="tl-legend">
@@ -1625,7 +1625,7 @@ defineExpose({ showLoad })
 .tl-toolbar :deep(.p-togglebutton-content) { gap: 6px; }
 .tl-spacer { flex: 1; }
 .tl-sep { width: 1px; height: 20px; background: var(--p-content-border-color); }
-.tl-chip { border-radius: 999px; padding-block: 2px; font-size: 0.8rem; }
+.tl-chip { border-radius: var(--radius); padding-block: 2px; font-size: 0.8rem; }
 .tl-on { background: var(--p-highlight-background); color: var(--p-highlight-color); border-color: var(--p-primary-color); }
 .tl-search {
   display: inline-flex;
@@ -1635,14 +1635,14 @@ defineExpose({ showLoad })
   height: 2rem;
   padding: 0 4px 0 10px;
   border: 1px solid var(--p-primary-color);
-  border-radius: var(--p-border-radius-md);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--p-primary-color) 25%, transparent);
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 1px var(--p-primary-color);
   color: var(--p-text-muted-color);
 }
 .tl-search .pi { font-size: 0.8rem; }
 .tl-search input { flex: 1; min-width: 0; font: inherit; color: var(--p-text-color); background: transparent; border: 0; outline: 0; }
 .tl-nomatch { font-size: 0.75rem; white-space: nowrap; }
-.tl-search-x { display: grid; place-items: center; padding: 4px; color: inherit; background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
+.tl-search-x { display: grid; place-items: center; padding: 4px; color: inherit; background: transparent; border: 0; border-radius: var(--radius); cursor: pointer; }
 .tl-search-x:hover { color: var(--p-text-color); }
 .tl-keys { margin: 0 2px; }
 
@@ -1659,13 +1659,13 @@ defineExpose({ showLoad })
 .tl-legend > span { display: inline-flex; align-items: center; gap: 6px; }
 
 .tl-legend i { display: inline-block; flex: none; }
-.lg-bar { width: 18px; height: 8px; border-radius: 2px; background: var(--p-text-muted-color); }
+.lg-bar { width: 18px; height: 8px; border-radius: var(--radius); background: var(--p-text-muted-color); }
 .lg-bar.side-a { background: var(--side-a); opacity: 0.5; }
 .lg-bar.side-b { background: var(--side-b); }
 .lg-wait { width: 18px; height: 8px; background: repeating-linear-gradient(135deg, var(--p-text-muted-color) 0 1.5px, transparent 1.5px 4px); }
 .lg-diamond { width: 8px; height: 8px; margin: 0 2px; transform: rotate(45deg); background: var(--p-text-color); }
 .lg-cap { width: 18px; height: 0; border-top: 2px dashed var(--p-text-color); opacity: 0.6; }
-.lg-ghost { width: 18px; height: 10px; border: 1.5px dashed var(--side-a); border-radius: 3px; }
+.lg-ghost { width: 18px; height: 10px; border: 1.5px dashed var(--side-a); border-radius: var(--radius); }
 .lg-sep { width: 1px; height: 14px; background: var(--p-content-border-color); }
 
 .tl-scroll {
@@ -1702,7 +1702,10 @@ defineExpose({ showLoad })
   display: flex;
   align-items: flex-end;
   padding: 0 12px 7px;
+  font-size: 0.7rem;
   font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: var(--p-text-muted-color);
   background: var(--p-content-background);
   border-right: 1px solid var(--p-content-border-color);
@@ -1728,7 +1731,7 @@ defineExpose({ showLoad })
   position: absolute;
   bottom: 2px;
   padding: 0 7px 0 5px;
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
   font-size: 0.7rem;
   font-weight: 600;
   line-height: 15px;
@@ -1741,7 +1744,7 @@ defineExpose({ showLoad })
   top: 11px;
   transform: translateX(-50%);
   padding: 1px 8px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--p-primary-color);
   color: var(--p-primary-contrast-color);
   font-size: 0.75rem;
@@ -1806,7 +1809,7 @@ defineExpose({ showLoad })
   color: var(--p-text-muted-color);
   background: transparent;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius);
   cursor: pointer;
 }
 .chev:hover { color: var(--p-text-color); background: var(--p-content-background); }
@@ -1835,14 +1838,14 @@ defineExpose({ showLoad })
   text-overflow: ellipsis;
   color: var(--p-text-muted-color);
 }
-.tick { position: absolute; right: 4px; width: 3px; border-radius: 2px; }
+.tick { position: absolute; right: 4px; width: 3px; border-radius: var(--radius); }
 .tick.a { background: var(--side-a); }
 .tick.b { background: var(--side-b); }
 .tl-label-teamtask { padding-left: 30px; cursor: pointer; }
 .tl-label-teamtask .meta { max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 .dep-mark { position: absolute; left: 12px; top: 10px; font-size: 0.65rem; color: var(--p-primary-color); }
 .tl-label-teamtask .dep-mark { top: 50%; transform: translateY(-50%); }
-.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.dot { width: 9px; height: 9px; border-radius: calc(var(--radius) / 2); flex: none; }
 
 .tl-track { position: relative; flex: 1; }
 .lane { position: absolute; left: 0; right: 0; }
@@ -1852,7 +1855,7 @@ defineExpose({ showLoad })
   position: absolute;
   top: 0;
   bottom: 0;
-  border-radius: 2px;
+  border-radius: var(--radius);
   color: #fff;
   font-size: 9px;
   font-weight: 700;
@@ -1869,15 +1872,15 @@ defineExpose({ showLoad })
   position: absolute;
   top: 2px;
   bottom: 2px;
-  border-radius: 2px;
+  border-radius: var(--radius);
   background: repeating-linear-gradient(135deg, var(--c) 0 1.5px, transparent 1.5px 4px);
   opacity: 0.55;
 }
 .lane.a .wait { opacity: 0.3; }
 .tsep { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dotted var(--p-content-border-color); }
-.sum { position: absolute; border-radius: 3px; cursor: pointer; }
+.sum { position: absolute; border-radius: var(--radius); cursor: pointer; }
 .sum.soft { opacity: 0.45; }
-.ghost { position: absolute; top: 6px; height: 18px; border: 1.5px dashed var(--side-a); border-radius: 4px; }
+.ghost { position: absolute; top: 6px; height: 18px; border: 1.5px dashed var(--side-a); border-radius: var(--radius); }
 /* A project's span: a thin line with end caps, so it doesn't read as one more task bar. `top` is its centre line. */
 .sum.span { height: 3px; margin-top: -1.5px; border-radius: 0; }
 .sum.span::before, .sum.span::after { content: ''; position: absolute; top: -3px; width: 2px; height: 9px; background: inherit; }
@@ -1944,11 +1947,11 @@ defineExpose({ showLoad })
   max-width: 400px;
   min-width: 210px;
   padding: 8px 10px;
-  border-radius: var(--p-border-radius-md);
+  border-radius: var(--radius);
   background: var(--p-content-background);
   color: var(--p-text-color);
   border: 1px solid var(--p-content-border-color);
-  box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  box-shadow: var(--p-overlay-popover-shadow);
   pointer-events: none;
   font-size: 0.78rem;
   line-height: 1.45;

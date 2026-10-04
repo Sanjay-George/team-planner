@@ -611,12 +611,12 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
                    @keydown.esc.prevent="closeSearch" />
             <button type="button" class="search-x" aria-label="Close search" @click="closeSearch"><i class="pi pi-times" /></button>
           </span>
-          <Button v-else v-tooltip.bottom="'Find a task'" icon="pi pi-search" text rounded severity="secondary" size="small"
+          <Button v-else v-tooltip.bottom="'Find a task'" icon="pi pi-search" text severity="secondary" size="small"
                   aria-label="Find a task" @click="openSearch" />
-          <Button v-tooltip.bottom="allCollapsed ? 'Expand all' : 'Collapse all'" text rounded severity="secondary" size="small"
+          <Button v-tooltip.bottom="allCollapsed ? 'Expand all' : 'Collapse all'" text severity="secondary" size="small"
                   :icon="allCollapsed ? 'pi pi-angle-double-down' : 'pi pi-angle-double-up'"
                   :aria-label="allCollapsed ? 'Expand all' : 'Collapse all'" @click="toggleAll" />
-          <Button v-tooltip.bottom="'Keyboard shortcuts'" icon="pi pi-question-circle" text rounded severity="secondary" size="small"
+          <Button v-tooltip.bottom="'Keyboard shortcuts'" icon="pi pi-question-circle" text severity="secondary" size="small"
                   aria-label="Keyboard shortcuts" @click="keysPop?.toggle($event)" />
         </div>
       </header>
@@ -680,13 +680,13 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
   height: 2rem;
   padding: 0 4px 0 10px;
   border: 1px solid var(--p-primary-color);
-  border-radius: var(--p-border-radius-md);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--p-primary-color) 25%, transparent);
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 1px var(--p-primary-color);
   color: var(--p-text-muted-color);
 }
 .search .pi { font-size: 0.8rem; }
 .search input { flex: 1; min-width: 0; font: inherit; color: var(--p-text-color); background: transparent; border: 0; outline: 0; }
-.search-x { display: grid; place-items: center; padding: 4px; color: inherit; background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
+.search-x { display: grid; place-items: center; padding: 4px; color: inherit; background: transparent; border: 0; border-radius: var(--radius); cursor: pointer; }
 .search-x:hover { color: var(--p-text-color); }
 .keys { border-collapse: collapse; font-size: 0.8rem; }
 .keys td { padding: 3px 6px; white-space: nowrap; }
@@ -694,7 +694,7 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
 .deps { display: inline-flex; gap: 4px; overflow: hidden; }
 .dep {
   padding: 0 7px;
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--p-content-hover-background);
   border: 1px solid var(--p-content-border-color);
   font-size: 0.78rem;

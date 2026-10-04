@@ -33,19 +33,18 @@ h1, h2, h3, h4 { color: var(--p-text-color); }
 /* Destructive menu items (teleported, so not reachable from scoped styles). */
 .p-menu .danger .p-menu-item-label, .p-menu .danger .p-menu-item-icon { color: var(--bad); }
 
-/* shadcn-style card: the frame for inputs, plan cards, tables and the timeline. */
+/* The card: a flat, bordered frame for inputs, plan cards, tables and the timeline. */
 .ui-card {
   min-width: 0;
   background: var(--p-content-background);
   border: 1px solid var(--p-content-border-color);
-  border-radius: var(--p-border-radius-xl);
-  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  border-radius: var(--radius);
 }
 .ui-card-head { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 6px 10px 6px 16px; }
 .ui-card-head h3 { margin: 0; font-size: 0.95rem; font-weight: 600; }
 .ui-card-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; }
 /* A grid inside a card: the card draws the frame, the grid only a top rule. */
-.ui-card > div.dg { border: 0; border-top: 1px solid var(--p-content-border-color); border-radius: 0 0 var(--p-border-radius-xl) var(--p-border-radius-xl); }
+.ui-card > div.dg { border: 0; border-top: 1px solid var(--p-content-border-color); border-radius: 0 0 var(--radius) var(--radius); }
 .ui-info { font-size: 0.8rem; color: var(--p-text-muted-color); cursor: help; }
 kbd {
   display: inline-block;
@@ -56,7 +55,7 @@ kbd {
   color: var(--p-text-color);
   background: var(--p-content-hover-background);
   border: 1px solid var(--p-content-border-color);
-  border-radius: 4px;
+  border-radius: var(--radius);
 }
 
 /*
@@ -89,6 +88,9 @@ kbd {
   --accent: var(--p-accent-500);
   --accent-ink: var(--p-accent-600);
   --accent-fg: var(--p-surface-0);
+  /* Corners (RADIUS in tokens.ts) and the keyboard focus outline. */
+  --radius: var(--p-border-radius-md);
+  --focus: 2px solid var(--p-primary-color);
 }
 .app-dark {
   --side-a: var(--p-primary-300);
@@ -116,7 +118,7 @@ kbd {
   height: 18px;
   padding: 0 4px;
   border: 1px solid;
-  border-radius: 5px;
+  border-radius: var(--radius);
   font-size: 0.7rem;
   font-weight: 700;
   line-height: 1;
@@ -132,18 +134,29 @@ kbd {
   font-weight: 600;
   line-height: 1.5;
   white-space: nowrap;
-  border-radius: 6px;
+  border-radius: var(--radius);
 }
 .ui-tag.good { color: var(--good-ink); background: var(--good-soft); }
 .ui-tag.bad { color: var(--bad-ink); background: var(--bad-soft); }
 .ui-tag.same { color: var(--p-text-muted-color); background: var(--p-content-hover-background); }
 
+/* Small caps-style labels: KPI captions and table headers. */
+.ui-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--p-text-muted-color);
+}
+
 /* Plain read-only tables in cards. */
 .ui-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .ui-table th {
   padding: 8px 12px;
-  font-size: 0.8rem;
-  font-weight: 500;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   text-align: left;
   white-space: nowrap;
   color: var(--p-text-muted-color);
@@ -153,9 +166,9 @@ kbd {
 .ui-table td { padding: 8px 12px; white-space: nowrap; border-bottom: 1px solid var(--p-content-border-color); }
 .ui-table tbody tr:last-child td { border-bottom: 0; }
 .ui-table tbody tr:hover td { background: var(--p-content-hover-background); }
-.ui-dot { display: inline-block; flex: none; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; }
+.ui-dot { display: inline-block; flex: none; width: 9px; height: 9px; margin-right: 7px; border-radius: calc(var(--radius) / 2); }
 
 /* Briefly rings a section a link jumped to. */
-@keyframes ui-flash { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--p-primary-color) 45%, transparent); } }
+@keyframes ui-flash { from { box-shadow: 0 0 0 2px var(--p-primary-color); } }
 .ui-flash { animation: ui-flash 1.4s ease-out; }
 @media (prefers-reduced-motion: reduce) { .ui-flash { animation: none; } }

@@ -83,7 +83,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
         <input ref="searchInput" v-model="query" placeholder="Find a plan" aria-label="Find a plan" @keydown.esc.prevent="closeSearch" />
         <button type="button" class="search-x" aria-label="Close search" @click="closeSearch"><i class="pi pi-times" /></button>
       </span>
-      <Button v-else v-tooltip.bottom="'Find a plan'" icon="pi pi-search" text rounded severity="secondary" aria-label="Find a plan"
+      <Button v-else v-tooltip.bottom="'Find a plan'" icon="pi pi-search" text severity="secondary" aria-label="Find a plan"
               @click="openSearch" />
       <Button label="New plan" icon="pi pi-plus" :loading="busy" @click="start" />
     </header>
@@ -106,9 +106,9 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
         </div>
 
         <div class="facts">
-          <div><span>Everything done</span><strong>{{ formatDate(s.latest?.endDate) || '—' }}</strong></div>
+          <div><span class="ui-label">Everything done</span><strong>{{ formatDate(s.latest?.endDate) || '—' }}</strong></div>
           <div>
-            <span>Deadlines</span>
+            <span class="ui-label">Deadlines</span>
             <strong v-if="!s.latest">—</strong>
             <strong v-else-if="!s.latest.deadlinesTotal" class="muted">none set</strong>
             <strong v-else :class="s.latest.deadlinesMet < s.latest.deadlinesTotal ? 'bad' : 'good'">
@@ -145,19 +145,19 @@ h1 { margin: 0; font-size: 1.25rem; font-weight: 650; letter-spacing: -0.01em; }
   height: 2.25rem;
   padding: 0 4px 0 10px;
   border: 1px solid var(--p-primary-color);
-  border-radius: var(--p-border-radius-md);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--p-primary-color) 25%, transparent);
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 1px var(--p-primary-color);
   color: var(--p-text-muted-color);
 }
 .search .pi { font-size: 0.8rem; }
 .search input { flex: 1; min-width: 0; font: inherit; color: var(--p-text-color); background: transparent; border: 0; outline: 0; }
-.search-x { display: grid; place-items: center; padding: 4px; color: inherit; background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
-.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.search-x { display: grid; place-items: center; padding: 4px; color: inherit; background: transparent; border: 0; border-radius: var(--radius); cursor: pointer; }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 14px; }
 @media (max-width: 1000px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .grid { grid-template-columns: minmax(0, 1fr); } }
 .plan { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; color: inherit; text-decoration: none; transition: border-color 0.15s; }
 .plan:hover { border-color: var(--accent); }
-.plan:focus-visible { outline: 3px solid color-mix(in srgb, var(--p-primary-color) 50%, transparent); outline-offset: 0; }
+.plan:focus-visible { outline: var(--focus); outline-offset: 0; }
 .top { display: flex; align-items: flex-start; gap: 8px; }
 .title { min-width: 0; }
 .title h3 { margin: 0; overflow: hidden; font-size: 0.95rem; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
@@ -175,11 +175,11 @@ h1 { margin: 0; font-size: 1.25rem; font-weight: 650; letter-spacing: -0.01em; }
 }
 .mini.empty { background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--p-content-border-color) 50%, transparent) 6px 7px); }
 .mini-row { position: relative; height: 7px; }
-.mini-row i { position: absolute; top: 0; height: 7px; border-radius: 3px; }
+.mini-row i { position: absolute; top: 0; height: 7px; border-radius: var(--radius); }
 .mini-row b { position: absolute; top: 0; width: 7px; height: 7px; transform: rotate(45deg); background: var(--p-text-color); }
 .mini-row b.late { background: var(--bad); }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: 0.85rem; }
-.facts span { display: block; font-size: 0.75rem; color: var(--p-text-muted-color); }
+.facts span { display: block; margin-bottom: 2px; }
 .facts strong { font-weight: 600; font-variant-numeric: tabular-nums; }
 .good { color: var(--good); }
 .bad { color: var(--bad); }
@@ -189,13 +189,13 @@ h1 { margin: 0; font-size: 1.25rem; font-weight: 650; letter-spacing: -0.01em; }
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 220px;
+  min-height: 150px;
   font: inherit;
   font-weight: 600;
   color: var(--p-text-muted-color);
   background: transparent;
   border: 1.5px dashed var(--p-content-border-color);
-  border-radius: var(--p-border-radius-xl);
+  border-radius: var(--radius);
   cursor: pointer;
 }
 .new:hover { color: var(--p-text-color); border-color: var(--accent); }

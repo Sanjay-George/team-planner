@@ -1,5 +1,5 @@
 /**
- * The theme's colours in one place. To retheme, change the anchors in {@link BRAND}; everything else follows:
+ * The theme's colours and corners in one place. To retheme, change the anchors in {@link BRAND}; everything else follows:
  * - theme.ts turns them into PrimeVue palettes (CSS variables --p-primary-50 … --p-primary-950, --p-accent-*,
  *   --p-surface-*) and assigns roles (buttons, focus, selection, text, borders) in light and dark;
  * - style.css builds the app's own tokens (plan A and B, the sidebar, status colours) from those variables only.
@@ -17,6 +17,12 @@ export const BRAND = {
   /** Greys for backgrounds, borders and text: the name of one of PrimeVue's palettes. */
   neutral: 'slate',
 } satisfies { primary: Partial<Palette>; accent: Partial<Palette>; neutral: string }
+
+/**
+ * The corner radius of every box: cards, buttons, fields, menus, tags, bars and markers. Near square for a sober,
+ * business look; theme.ts gives it to PrimeVue and style.css to the app as --radius.
+ */
+export const RADIUS = '2px'
 
 export const SHADES: Shade[] = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
 
