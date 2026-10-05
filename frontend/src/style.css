@@ -59,26 +59,32 @@ kbd {
 }
 
 /*
- * App tokens. Built only from the palettes in tokens.ts (--p-primary-*, --p-accent-*, --p-surface-*) and PrimeVue's
- * fixed status hues, so a new brand there restyles all of this. Components use these, never raw colours.
+ * App tokens. Built only from the palettes in tokens.ts (--p-primary-*, --p-accent-*, --p-plan1-* … --p-plan5-*,
+ * --p-surface-*) and PrimeVue's fixed status hues, so a new brand there restyles all of this. Components use these, never raw colours.
  */
 :root {
   /*
-   * Plan A (Base) is the primary colour; B is the open scenario, in its number's colour (.slot-1 to .slot-3 below):
-   * every chip, lane, dot and spine. Scenario 1 is the accent.
+   * Plan A (Base) is the primary colour; B is the open scenario, in its number's colour (.slot-1 to .slot-5 below):
+   * every chip, lane, dot and spine. The colours are SCENARIO_PALETTE in tokens.ts.
    */
   --side-a: var(--p-primary-500);
   --side-a-soft: var(--p-primary-50);
   --side-a-ink: var(--p-primary-700);
-  --plan-1: var(--p-accent-500);
-  --plan-1-soft: var(--p-accent-50);
-  --plan-1-ink: var(--p-accent-800);
-  --plan-2: var(--p-teal-600);
-  --plan-2-soft: var(--p-teal-50);
-  --plan-2-ink: var(--p-teal-800);
-  --plan-3: var(--p-pink-700);
-  --plan-3-soft: var(--p-pink-50);
-  --plan-3-ink: var(--p-pink-900);
+  --plan-1: var(--p-plan1-500);
+  --plan-1-soft: var(--p-plan1-50);
+  --plan-1-ink: var(--p-plan1-800);
+  --plan-2: var(--p-plan2-500);
+  --plan-2-soft: var(--p-plan2-50);
+  --plan-2-ink: var(--p-plan2-800);
+  --plan-3: var(--p-plan3-500);
+  --plan-3-soft: var(--p-plan3-50);
+  --plan-3-ink: var(--p-plan3-800);
+  --plan-4: var(--p-plan4-500);
+  --plan-4-soft: var(--p-plan4-50);
+  --plan-4-ink: var(--p-plan4-800);
+  --plan-5: var(--p-plan5-500);
+  --plan-5-soft: var(--p-plan5-50);
+  --plan-5-ink: var(--p-plan5-800);
   --side-b: var(--plan-1);
   --side-b-soft: var(--plan-1-soft);
   --side-b-ink: var(--plan-1-ink);
@@ -108,15 +114,21 @@ kbd {
   --side-a: var(--p-primary-300);
   --side-a-soft: color-mix(in srgb, var(--p-primary-400) 22%, transparent);
   --side-a-ink: var(--p-primary-100);
-  --plan-1: var(--p-accent-500);
-  --plan-1-soft: color-mix(in srgb, var(--p-accent-500) 18%, transparent);
-  --plan-1-ink: var(--p-accent-200);
-  --plan-2: var(--p-teal-400);
-  --plan-2-soft: color-mix(in srgb, var(--p-teal-500) 18%, transparent);
-  --plan-2-ink: var(--p-teal-200);
-  --plan-3: var(--p-pink-400);
-  --plan-3-soft: color-mix(in srgb, var(--p-pink-500) 18%, transparent);
-  --plan-3-ink: var(--p-pink-200);
+  --plan-1: var(--p-plan1-300);
+  --plan-1-soft: color-mix(in srgb, var(--p-plan1-500) 18%, transparent);
+  --plan-1-ink: var(--p-plan1-200);
+  --plan-2: var(--p-plan2-300);
+  --plan-2-soft: color-mix(in srgb, var(--p-plan2-500) 18%, transparent);
+  --plan-2-ink: var(--p-plan2-200);
+  --plan-3: var(--p-plan3-300);
+  --plan-3-soft: color-mix(in srgb, var(--p-plan3-500) 18%, transparent);
+  --plan-3-ink: var(--p-plan3-200);
+  --plan-4: var(--p-plan4-300);
+  --plan-4-soft: color-mix(in srgb, var(--p-plan4-500) 18%, transparent);
+  --plan-4-ink: var(--p-plan4-200);
+  --plan-5: var(--p-plan5-300);
+  --plan-5-soft: color-mix(in srgb, var(--p-plan5-500) 18%, transparent);
+  --plan-5-ink: var(--p-plan5-200);
   --good: var(--p-green-400);
   --good-soft: color-mix(in srgb, var(--p-green-500) 18%, transparent);
   --good-ink: var(--p-green-300);
@@ -133,6 +145,8 @@ kbd {
 .slot-1 { --side-b: var(--plan-1); --side-b-soft: var(--plan-1-soft); --side-b-ink: var(--plan-1-ink); }
 .slot-2 { --side-b: var(--plan-2); --side-b-soft: var(--plan-2-soft); --side-b-ink: var(--plan-2-ink); }
 .slot-3 { --side-b: var(--plan-3); --side-b-soft: var(--plan-3-soft); --side-b-ink: var(--plan-3-ink); }
+.slot-4 { --side-b: var(--plan-4); --side-b-soft: var(--plan-4-soft); --side-b-ink: var(--plan-4-ink); }
+.slot-5 { --side-b: var(--plan-5); --side-b-soft: var(--plan-5-soft); --side-b-ink: var(--plan-5-ink); }
 
 .ab {
   display: inline-grid;

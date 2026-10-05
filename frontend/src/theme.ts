@@ -1,7 +1,7 @@
 import { ref, watch } from 'vue'
 import { definePreset } from '@primeuix/themes'
 import Aura from '@primeuix/themes/aura'
-import { ACCENT, BRAND, PRIMARY, RADIUS } from './tokens'
+import { ACCENT, BRAND, PRIMARY, RADIUS, SCENARIOS } from './tokens'
 
 const scale = (c: string) => Object.fromEntries(
   [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map(n => [n, `{${c}.${n}}`]),
@@ -24,6 +24,7 @@ export const PlannerPreset = definePreset(Aura, {
     borderRadius: { none: '0', xs: RADIUS, sm: RADIUS, md: RADIUS, lg: RADIUS, xl: RADIUS },
     brand: PRIMARY,
     accent: ACCENT,
+    ...Object.fromEntries(SCENARIOS.map((p, i) => [`plan${i + 1}`, p])),
   },
   semantic: {
     primary: scale('brand'),

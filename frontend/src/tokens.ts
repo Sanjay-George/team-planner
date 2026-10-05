@@ -43,6 +43,16 @@ export const PROJECT_PALETTE = [
 export const PROJECT_COLORS = ['Indigo', 'Cyan', 'Green', 'Amber', 'Red', 'Violet', 'Pink', 'Teal', 'Lime', 'Orange']
   .map(n => PROJECT_PALETTE.find(c => c.name === n)!.value)
 
+/**
+ * The colours of scenarios 1 to 5, by number: a scenario keeps its colour in its tab, the comparison with Base and the
+ * Overview. Scenario 1 is the accent. Each is the 500 shade of a palette (--p-plan1-* … --p-plan5-*), so style.css can
+ * take a pale fill, a dark ink and, for dark mode, a lighter shade from it.
+ */
+export const SCENARIO_PALETTE = [
+  { name: 'Accent', value: BRAND.accent[500] }, { name: 'Teal', value: '#0d9488' }, { name: 'Pink', value: '#be185d' },
+  { name: 'Bronze', value: '#9c6644' }, { name: 'Violet', value: '#7c3aed' },
+]
+
 export const SHADES: Shade[] = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
 
 /**
@@ -76,3 +86,4 @@ const hex = (c: Rgb) => `#${c.map(v => v.toString(16).padStart(2, '0')).join('')
 
 export const PRIMARY = ramp(BRAND.primary)
 export const ACCENT = ramp(BRAND.accent)
+export const SCENARIOS = SCENARIO_PALETTE.map(c => ramp({ 500: c.value }))
