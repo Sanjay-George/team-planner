@@ -21,7 +21,7 @@ flowchart LR
 | **M2: UI/UX + simple planning** | In progress | Steps 3–4 and the gate (plan a real portfolio) |
 | **M2.1: review fixes** | Pending | 4 open items (#3, #4, #5, #7); planned after the M2 gate |
 | **M2.2: what-if rework** | Done | Done before M2.1, at the user's request |
-| **M2.4: multiple scenarios** | Built, in review | Up to three scenarios per plan as tabs, each against Base, and an Overview from two on (2026-10-04). Mockup: `docs/design/scenarios-mockup.html` |
+| **M2.4: multiple scenarios** | Built, in review | Up to three scenarios per plan as tabs, each against Base, and an Overview from two on (2026-10-04); raised to five (2026-10-05). Mockup: `docs/design/scenarios-mockup.html` |
 | **M2.3: UI redesign** | Built, in review | All seven steps built on 2026-10-03, with a shadcn-style theme on PrimeVue in the brand palette (navy primary, orange accent, slate greys; all from `tokens.ts`). The user checks it in the browser. Spec: `docs/UI-REDESIGN.md` |
 | **M3: prod + sharing** | Later | Prod image, SSO, dated team sizes, parked items |
 
@@ -69,7 +69,7 @@ flowchart LR
 - **Shell** — a title row (name, tabs Base · scenarios · + · Overview, save status, undo, redo) and a step bar: `1 Input` with a red problems badge, the Plan / Stop button on the seam, `2 Plan` with one status icon (up to date, out of date, planning, failed). Routes `/scenarios/:id[/1|2|3][/plan]` and `/scenarios/:id/overview`; `/timeline`, `/scenario` and `/compare[/plan]` (now scenario 1) redirect.
 - **Input** — a settings line, then Teams beside Projects and Tasks full width, in one spreadsheet grid (`DataGrid.vue`): keyboard navigation, range selection, fill-down, TSV copy/paste, drag to reorder or move tasks between projects, a searchable "waits for" picker that can't create loops, inline validation, autosave 800 ms after the last edit, 100-step undo/redo. Help, search, collapse and shortcuts sit behind icons.
 - **Plan** — four summary cards, one custom SVG timeline (by project: a lane only for each team with work, task bands, hatched waits; by team: load stacked by task; team-load footer, Projects only, search behind an icon, zoom presets, click a task to trace its dependency chain; no arrows), and Projects and Deadlines tables.
-- **Scenarios** — up to three hidden copies per plan ("alternatives" in code), numbered 1–3: the number picks the colour (orange, teal, berry; `--plan-1..3`, set as `--side-b` by `.slot-N`) and is reused only after a delete. Names default to "Scenario N"; the tab menu renames, duplicates (inputs, plus the latest plan when up to date) and deletes. Only the open scenario is edited (`useAlternative`); switching tabs flushes it and re-reads all scenarios. Each scenario is compared with A (Base) only, as B; there is no plan-all.
+- **Scenarios** — up to five hidden copies per plan ("alternatives" in code), numbered 1–5: the number picks the colour (orange, teal, berry, violet, olive; `--plan-1..5`, set as `--side-b` by `.slot-N`) and is reused only after a delete. Names default to "Scenario N"; the tab menu renames, duplicates (inputs, plus the latest plan when up to date) and deletes. Only the open scenario is edited (`useAlternative`); switching tabs flushes it and re-reads all scenarios. Each scenario is compared with A (Base) only, as B; there is no plan-all.
 - **Compare (a scenario's tab)** — B has its own autosave and undo. B keeps its own teams, their work on each task, project priority, deadline and not-before, and task deadlines; the rest is re-synced from A on every read, save and solve. Input switches between B (changed cells orange, A's value crossed out) and read-only A (hold Alt to peek). Plan shows A and B in the same cards, tables and one timeline: each team lane splits into A above B, or B over A's outline. **Save as new plan** (title row, in a scenario) copies B into a plan of its own, with B's latest plan when that is up to date, so B becomes the base of the next round; the original and its B stay.
 - **Overview** — from two scenarios on: a comparison table (everything done with the change vs Base, deadlines met with the missed ones, changes in words), project finish dots per plan, and team load (busy %, a load curve, size changes). Out-of-date or unplanned scenarios are greyed; "Best" (fewest missed deadlines, then earliest finish) needs two up-to-date ones.
 - **Home** — a card per plan: status, a mini timeline, finish date and deadlines met. No scenario info.
@@ -161,7 +161,7 @@ erDiagram
     task ||--o{ task_dependency : "depends on"
     scenario ||--o{ solve_run : runs
     scenario |o--o{ scenario : "copied from"
-    scenario |o--o{ scenario : "alternatives of (up to 3)"
+    scenario |o--o{ scenario : "alternatives of (up to 5)"
 
     scenario { uuid id PK; date start_date; smallint parallel_pct; jsonb holidays; uuid parent_id FK; uuid what_if_of FK; smallint slot; int version }
     resource_group { uuid id PK; uuid key; numeric capacity_fte }
@@ -194,7 +194,7 @@ erDiagram
 | POST | `/scenarios/{id}/clone` | Copy with new ids, same keys, `parent_id` set ("Make a copy" in the sidebar) |
 | POST | `/scenarios/{id}/solve` | Body: optional `warmStartRunId` (a run of this scenario or its original) → run id |
 | GET | `/scenarios/{id}/runs` | Run history, newest first (up to 50) |
-| GET / POST | `/scenarios/{id}/alternatives` | The alternatives by number, each in line with the plan / create one with the lowest free number: a copy of the plan, or of alternative `from` with its up-to-date plan (409 at three) |
+| GET / POST | `/scenarios/{id}/alternatives` | The alternatives by number, each in line with the plan / create one with the lowest free number: a copy of the plan, or of alternative `from` with its up-to-date plan (409 at five) |
 | POST | `/scenarios/{id}/alternatives/{altId}/reset` | The alternative with the plan's teams, work and dates again (same id, name and number) |
 | POST | `/scenarios/{id}/alternatives/{altId}/copy` | A new plan from the alternative (parent: the plan), with its latest plan copied when it is up to date |
 | GET / DELETE | `/runs/{id}` | Status, best plan so far, result / stop solving |

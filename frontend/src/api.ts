@@ -26,7 +26,7 @@ export interface ScenarioDoc {
   groups: Group[]; projects: Project[]; tasks: Task[]
   /** Days nobody works, besides weekends. */
   holidays: Holiday[]
-  /** A scenario's number, 1 to 3 (null for a plan); it picks the scenario's colour. Read-only. */
+  /** A scenario's number, 1 to 5 (null for a plan); it picks the scenario's colour. Read-only. */
   slot?: number | null
 }
 export interface LatestProject {

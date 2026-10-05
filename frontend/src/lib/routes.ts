@@ -1,4 +1,4 @@
-/** Base, a scenario by its number (1 to 3), or the Overview of all of them. */
+/** Base, a scenario by its number (1 to 5), or the Overview of all of them. */
 export type View = 'base' | 'overview' | number
 export type Section = 'input' | 'plan'
 

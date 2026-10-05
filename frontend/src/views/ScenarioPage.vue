@@ -20,7 +20,7 @@ const PlanSection = defineAsyncComponent(() => import('../components/PlanSection
 const ScenarioOverview = defineAsyncComponent(() => import('../components/plan/ScenarioOverview.vue'))
 
 /**
- * One plan: Base (A alone), up to three scenarios, each shown as B against A, and from two scenarios on the Overview of
+ * One plan: Base (A alone), up to five scenarios, each shown as B against A, and from two scenarios on the Overview of
  * all of them against Base. Base and each scenario have a Setup and a Schedule step. The page owns every plan's runs, so
  * planning carries on while the user moves between them.
  */
@@ -52,6 +52,8 @@ const scenarioPlans: Record<number, ReturnType<typeof usePlan>> = {
   1: usePlan(() => altOf(1)?.id),
   2: usePlan(() => altOf(2)?.id),
   3: usePlan(() => altOf(3)?.id),
+  4: usePlan(() => altOf(4)?.id),
+  5: usePlan(() => altOf(5)?.id),
 }
 const planB = computed(() => (slot.value ? scenarioPlans[slot.value] : null))
 
@@ -494,8 +496,8 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
 
 <style scoped>
 .title-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
-/* With three scenarios the row is full: the plan name gives way, never the tabs or buttons. */
-.title-row > :not(.title, .spacer) { flex: none; }
+/* With five scenarios the row is full: the plan name gives way first, then the scenario names; never the buttons. */
+.title-row > :not(.title, .tabs, .spacer) { flex: none; }
 .title {
   font: inherit;
   font-size: 1.25rem;
@@ -509,7 +511,7 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
   margin-left: -7px;
   max-width: 40vw;
   min-width: 10ch;
-  flex: 0 1 auto;
+  flex: 0 100 auto;
   text-overflow: ellipsis;
 }
 .title:hover { border-color: var(--p-content-border-color); }

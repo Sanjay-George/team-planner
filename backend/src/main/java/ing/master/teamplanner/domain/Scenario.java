@@ -27,7 +27,7 @@ public class Scenario extends PanacheEntityBase {
     /** Set on an alternative (a "scenario" in the UI): the plan it is an alternative of. Hidden from the plan list. */
     @Column(name = "what_if_of")
     public UUID whatIfOf;
-    /** An alternative's number, 1 to 3; it picks the scenario's colour and stays when another one is deleted. */
+    /** An alternative's number, 1 to 5; it picks the scenario's colour and stays when another one is deleted. */
     public Short slot;
     /** The plan's holidays, a JSON array of {@code HolidayDto}. */
     @ColumnTransformer(write = "?::jsonb")

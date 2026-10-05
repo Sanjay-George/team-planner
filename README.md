@@ -1,7 +1,7 @@
 # Team Planner
 
 Plans team capacity across prioritized projects and shows realistic timelines, and compares each plan with up to
-three scenarios (other teams, team sizes or work per team), each against the plan. Teams are pools (Dev: 2, PO: 3); each task needs
+five scenarios (other teams, team sizes or work per team), each against the plan. Teams are pools (Dev: 2, PO: 3); each task needs
 person-days per team and the most people of that team on it at once ("max people", whole people). A Timefold solver
 searches the task order; a scheduler gives each team's people to the ready tasks in that order, so nobody sits idle
 while work is ready.
@@ -65,7 +65,7 @@ All host ports are overridable in `.env` (see `.env.example`). Defaults are deli
   `SOLVER_TIME_LIMIT` and `SOLVER_UNIMPROVED_LIMIT` in `.env` (e.g. `2m`), then apply them with
   `docker compose --profile dev up -d backend-dev` (this recreates the container; `docker compose restart` keeps the
   old environment and ignores `.env` changes).
-- **Scenarios** — up to three per plan, tabs next to Base (Scenario 1–3 until renamed; the number picks the colour
+- **Scenarios** — up to five per plan, tabs next to Base (Scenario 1–5 until renamed; the number picks the colour
   and stays when another is deleted). Each is edited in the same grids as Setup. Teams can be added, removed, renamed
   and resized (size 0 turns a team off), and each task's person-days and max people per team can change; projects
   and tasks always follow the plan (the server keeps them in line). In a scenario, A is the plan and B the scenario:

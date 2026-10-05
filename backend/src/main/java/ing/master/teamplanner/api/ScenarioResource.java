@@ -90,7 +90,7 @@ public class ScenarioResource {
         return scenarios.alternatives(id);
     }
 
-    /** A new scenario with the lowest free number: a copy of the plan, or of the scenario {@code from}. 409 at three. */
+    /** A new scenario with the lowest free number: a copy of the plan, or of the scenario {@code from}. 409 at five. */
     @POST
     @Path("/{id}/alternatives")
     public ScenarioDoc createAlternative(@PathParam("id") UUID id, NewAlternative req) {

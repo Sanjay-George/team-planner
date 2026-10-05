@@ -17,7 +17,7 @@ public final class Dtos {
 
     /**
      * {@code parallelPct}: the default parallel share of tasks, in percent (null = 80); {@code holidays}: days nobody
-     * works, besides weekends; {@code slot}: an alternative's number, 1 to 3, and null for a plan (read-only).
+     * works, besides weekends; {@code slot}: an alternative's number, 1 to 5, and null for a plan (read-only).
      */
     public record ScenarioDoc(UUID id, String name, LocalDate startDate, Integer parallelPct, UUID parentId,
                               int version, Instant updatedAt, List<GroupDto> groups, List<ProjectDto> projects,

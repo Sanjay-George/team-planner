@@ -226,7 +226,7 @@ public class ScenarioService {
     }
 
     /** The most scenarios ("alternatives") a plan can have. */
-    public static final int MAX_ALTERNATIVES = 3;
+    public static final int MAX_ALTERNATIVES = 5;
 
     /** The plan's alternatives by number, each in line with the plan's current projects and tasks. */
     @Transactional

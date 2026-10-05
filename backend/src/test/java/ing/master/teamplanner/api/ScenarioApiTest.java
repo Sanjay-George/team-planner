@@ -363,7 +363,7 @@ class ScenarioApiTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void scenariosAreNumberedUpToThree() throws InterruptedException {
+    void scenariosAreNumberedUpToFive() throws InterruptedException {
         String id = sample().getString("id");
         JsonPath first = newAlternative(id);
         assertEquals(1, first.getInt("slot"));
@@ -386,14 +386,16 @@ class ScenarioApiTest {
         assertFalse(dupRuns.getBoolean("[0].stale"));
         assertEquals(run.getString("result.endDate"), dupRuns.getString("[0].endDate"));
 
-        // Three at most; a deleted number is the next one used, and the others keep theirs.
+        // Five at most; a deleted number is the next one used, and the others keep theirs.
+        assertEquals(4, newAlternative(id).getInt("slot"));
+        assertEquals("Scenario 5", newAlternative(id).getString("name"));
         given().contentType(ContentType.JSON).body("{}").post("/api/scenarios/" + id + "/alternatives").then().statusCode(409);
         given().delete("/api/scenarios/" + first.getString("id")).then().statusCode(204);
-        assertEquals(List.of(2, 3), alternatives(id).getList("slot"));
+        assertEquals(List.of(2, 3, 4, 5), alternatives(id).getList("slot"));
         JsonPath again = newAlternative(id);
         assertEquals(1, again.getInt("slot"));
         assertEquals("Scenario 1", again.getString("name"));
-        assertEquals(List.of(1, 2, 3), alternatives(id).getList("slot"));
+        assertEquals(List.of(1, 2, 3, 4, 5), alternatives(id).getList("slot"));
 
         // Scenarios aren't plans: they have none of their own and aren't listed.
         given().get("/api/scenarios/" + again.getString("id") + "/alternatives").then().statusCode(404);

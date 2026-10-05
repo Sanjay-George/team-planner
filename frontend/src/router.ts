@@ -13,7 +13,7 @@ export const router = createRouter({
     { path: '/scenarios/:id/compare/:section(plan)?', redirect: to => planPath(to.params.id as string, 1, to.params.section ? 'plan' : 'input') },
     // One record for every screen, so switching between them keeps the page (and a running plan) alive.
     {
-      path: '/scenarios/:id/:view(overview|[123])?/:section(plan)?',
+      path: '/scenarios/:id/:view(overview|[1-5])?/:section(plan)?',
       component: ScenarioPage,
       props: to => ({
         id: to.params.id,

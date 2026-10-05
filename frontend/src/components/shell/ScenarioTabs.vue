@@ -4,8 +4,8 @@ import Menu from 'primevue/menu'
 import type { View } from '../../lib/routes'
 
 /**
- * Base, the plan's scenarios (up to three, each in its number's colour), + while there is room, and the Overview from
- * two scenarios on. A scenario's menu renames, duplicates or deletes it; renaming happens in place, on the open tab.
+ * Base, the plan's scenarios (up to five, each in its number's colour), + while there is room, and the Overview from
+ * two scenarios on. The open scenario's menu renames, duplicates or deletes it; renaming happens in place.
  */
 const props = defineProps<{ view: View; scenarios: { slot: number; name: string }[]; busy?: boolean }>()
 const emit = defineEmits<{
@@ -16,7 +16,7 @@ const emit = defineEmits<{
   remove: [slot: number]
 }>()
 
-const MAX = 3
+const MAX = 5
 const NAME_MAX = 30
 const full = computed(() => props.scenarios.length >= MAX)
 
@@ -39,6 +39,13 @@ function commit() {
   if (name && name !== props.scenarios.find(s => s.slot === slot)?.name) emit('rename', slot, name)
 }
 
+/** The scenario whose name is cut short, if the pointer is on it; its tab then shows the full name on hover. */
+const cut = ref<number | null>(null)
+function checkCut(e: MouseEvent, slot: number) {
+  const name = (e.currentTarget as HTMLElement).querySelector('.name')
+  cut.value = name && name.scrollWidth > name.clientWidth ? slot : null
+}
+
 const menu = ref<InstanceType<typeof Menu>>()
 const menuFor = ref<number | null>(null)
 const menuItems = computed(() => [
@@ -59,13 +66,13 @@ function openMenu(e: Event, slot: number) {
             @click="emit('select', 'base')">
       Base
     </button>
-    <div v-for="s in scenarios" :key="s.slot" class="tab" :class="[`slot-${s.slot}`, { on: view === s.slot }]" role="button"
+    <div v-for="s in scenarios" :key="s.slot" class="tab scn" :class="[`slot-${s.slot}`, { on: view === s.slot }]" role="button"
          tabindex="0" :aria-current="view === s.slot ? 'page' : undefined" @click="emit('select', s.slot)"
-         @dblclick="startRename(s.slot)" @keydown.enter.self="emit('select', s.slot)" @keydown.space.self.prevent="emit('select', s.slot)">
+         @mouseenter="checkCut($event, s.slot)" @dblclick="startRename(s.slot)" @keydown.enter.self="emit('select', s.slot)" @keydown.space.self.prevent="emit('select', s.slot)">
       <i class="swatch" />
       <input v-if="editing === s.slot" ref="nameInput" v-model="draft" class="rename" :maxlength="NAME_MAX" aria-label="Scenario name"
              @click.stop @keydown.enter.prevent="commit" @keydown.esc.prevent="editing = null" @blur="commit" />
-      <span v-else v-tooltip.bottom="s.name.length > 16 ? s.name : undefined" class="name">{{ s.name }}</span>
+      <span v-else v-tooltip.bottom="cut === s.slot ? s.name : undefined" class="name">{{ s.name }}</span>
       <button type="button" class="more" :aria-label="`${s.name}: menu`" @click.stop="openMenu($event, s.slot)">
         <i class="pi pi-ellipsis-h" />
       </button>
@@ -85,6 +92,7 @@ function openMenu(e: Event, slot: number) {
 <style scoped>
 .tabs {
   display: inline-flex;
+  min-width: 0;
   align-items: stretch;
   gap: 2px;
   padding: 3px;
@@ -112,7 +120,12 @@ function openMenu(e: Event, slot: number) {
 .tab:focus-visible { outline: var(--focus); outline-offset: 1px; }
 .tab:disabled { opacity: 0.5; cursor: default; }
 .swatch { flex: none; width: 9px; height: 9px; border-radius: 1px; background: var(--side-b); }
-.name { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
+/* Short of room, scenario names give way; Base, + and Overview keep their size. */
+.tab:not(.scn) { flex: none; }
+/* Padding, swatch and gap, plus 3ch of name; the open tab also has its menu button. */
+.scn { min-width: calc(36px + 3ch); }
+.scn.on { min-width: calc(57px + 3ch); }
+.name { min-width: 0; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
 .rename {
   width: 16ch;
   height: 22px;
@@ -136,10 +149,11 @@ function openMenu(e: Event, slot: number) {
   border: 0;
   border-radius: var(--radius);
   cursor: pointer;
-  visibility: hidden;
+  flex: none;
 }
 .more .pi { font-size: 0.75rem; }
-.tab.on .more, .tab:hover .more, .more:focus-visible { visibility: visible; }
+/* Only the open tab has its menu, so the others need no room for it. */
+.scn:not(.on) .more { display: none; }
 .more:hover { color: var(--p-text-color); background: var(--p-content-hover-background); }
 .add { width: 28px; padding: 0; justify-content: center; }
 .add .pi { font-size: 0.8rem; }
