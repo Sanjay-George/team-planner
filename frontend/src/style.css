@@ -63,13 +63,25 @@ kbd {
  * fixed status hues, so a new brand there restyles all of this. Components use these, never raw colours.
  */
 :root {
-  /* Plan A is the primary colour, plan B the accent: every chip, lane, dot and spine. */
+  /*
+   * Plan A (Base) is the primary colour; B is the open scenario, in its number's colour (.slot-1 to .slot-3 below):
+   * every chip, lane, dot and spine. Scenario 1 is the accent.
+   */
   --side-a: var(--p-primary-500);
   --side-a-soft: var(--p-primary-50);
   --side-a-ink: var(--p-primary-700);
-  --side-b: var(--p-accent-500);
-  --side-b-soft: var(--p-accent-50);
-  --side-b-ink: var(--p-accent-800);
+  --plan-1: var(--p-accent-500);
+  --plan-1-soft: var(--p-accent-50);
+  --plan-1-ink: var(--p-accent-800);
+  --plan-2: var(--p-teal-600);
+  --plan-2-soft: var(--p-teal-50);
+  --plan-2-ink: var(--p-teal-800);
+  --plan-3: var(--p-pink-700);
+  --plan-3-soft: var(--p-pink-50);
+  --plan-3-ink: var(--p-pink-900);
+  --side-b: var(--plan-1);
+  --side-b-soft: var(--plan-1-soft);
+  --side-b-ink: var(--plan-1-ink);
   --good: var(--p-green-600);
   --good-soft: var(--p-green-50);
   --good-ink: var(--p-green-700);
@@ -96,9 +108,15 @@ kbd {
   --side-a: var(--p-primary-300);
   --side-a-soft: color-mix(in srgb, var(--p-primary-400) 22%, transparent);
   --side-a-ink: var(--p-primary-100);
-  --side-b: var(--p-accent-500);
-  --side-b-soft: color-mix(in srgb, var(--p-accent-500) 18%, transparent);
-  --side-b-ink: var(--p-accent-200);
+  --plan-1: var(--p-accent-500);
+  --plan-1-soft: color-mix(in srgb, var(--p-accent-500) 18%, transparent);
+  --plan-1-ink: var(--p-accent-200);
+  --plan-2: var(--p-teal-400);
+  --plan-2-soft: color-mix(in srgb, var(--p-teal-500) 18%, transparent);
+  --plan-2-ink: var(--p-teal-200);
+  --plan-3: var(--p-pink-400);
+  --plan-3-soft: color-mix(in srgb, var(--p-pink-500) 18%, transparent);
+  --plan-3-ink: var(--p-pink-200);
   --good: var(--p-green-400);
   --good-soft: color-mix(in srgb, var(--p-green-500) 18%, transparent);
   --good-ink: var(--p-green-300);
@@ -111,6 +129,11 @@ kbd {
   --warn-soft: color-mix(in srgb, var(--p-yellow-500) 16%, transparent);
   --warn-ink: var(--p-yellow-200);
 }
+/* B in a scenario's number's colour; set on the page while a scenario is open, and on its tab. */
+.slot-1 { --side-b: var(--plan-1); --side-b-soft: var(--plan-1-soft); --side-b-ink: var(--plan-1-ink); }
+.slot-2 { --side-b: var(--plan-2); --side-b-soft: var(--plan-2-soft); --side-b-ink: var(--plan-2-ink); }
+.slot-3 { --side-b: var(--plan-3); --side-b-soft: var(--plan-3-soft); --side-b-ink: var(--plan-3-ink); }
+
 .ab {
   display: inline-grid;
   place-items: center;

@@ -1,7 +1,7 @@
 # Team Planner
 
-Plans team capacity across prioritized projects and shows realistic timelines, and compares each plan with a
-scenario (other teams, team sizes or work per team) side by side. Teams are pools (Dev: 2, PO: 3); each task needs
+Plans team capacity across prioritized projects and shows realistic timelines, and compares each plan with up to
+three scenarios (other teams, team sizes or work per team), each against the plan. Teams are pools (Dev: 2, PO: 3); each task needs
 person-days per team and the most people of that team on it at once ("max people", whole people). A Timefold solver
 searches the task order; a scheduler gives each team's people to the ready tasks in that order, so nobody sits idle
 while work is ready.
@@ -65,9 +65,12 @@ All host ports are overridable in `.env` (see `.env.example`). Defaults are deli
   `SOLVER_TIME_LIMIT` and `SOLVER_UNIMPROVED_LIMIT` in `.env` (e.g. `2m`), then apply them with
   `docker compose --profile dev up -d backend-dev` (this recreates the container; `docker compose restart` keeps the
   old environment and ignores `.env` changes).
-- **Scenario** — one per plan, edited in the same grids as Setup. Teams can be added, removed, renamed and resized
-  (size 0 turns a team off), and each task's person-days and max people per team can change; projects, tasks and
-  deadlines always follow the plan (the server keeps them in line). "Plan both" plans the current plan and the
-  scenario, the scenario starting from the current task order. Compare stacks both on one time scale (F for full
-  screen); "Details" compares the whole plan or the selected task or project. "Reset" re-copies the plan's teams.
+- **Scenarios** — up to three per plan, tabs next to Base (Scenario 1–3 until renamed; the number picks the colour
+  and stays when another is deleted). Each is edited in the same grids as Setup. Teams can be added, removed, renamed
+  and resized (size 0 turns a team off), and each task's person-days and max people per team can change; projects
+  and tasks always follow the plan (the server keeps them in line). In a scenario, A is the plan and B the scenario:
+  "Plan A & B" plans those two, B starting from A's task order. There is no "plan all". The tab menu renames,
+  duplicates (with its plan when up to date) or deletes; "Reset B" re-copies the plan's teams. From two scenarios
+  on, Overview compares each with the plan (never with each other): finish, deadlines, changes, project finish dates
+  and team load; the best up-to-date one has the fewest missed deadlines, then the earliest finish.
 - **Names** — the UI says *plan* and *scenario*; the code and API say `scenario` and `alternative`.

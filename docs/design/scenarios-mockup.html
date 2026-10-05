@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan Scenarios</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Mirrors the app: tokens.ts (navy primary, orange accent, slate greys, 2px corners) and style.css (flat cards). */
+:root {
+  --s0: #fff; --s50: #f8fafc; --s100: #f1f5f9; --s200: #e2e8f0; --s300: #cbd5e1; --s400: #94a3b8; --s500: #64748b;
+  --s600: #475569; --s700: #334155; --s800: #1e293b; --s900: #0f172a; --s950: #020617;
+  --doc: #e9edf2; --bg: var(--s50); --card: var(--s0); --border: var(--s200); --hover: var(--s100);
+  --text: var(--s900); --muted: var(--s500);
+  --primary: #30497D; --primary-hover: #253C6D; --primary-fg: #fff; --highlight: #eceff4; --highlight-ink: #253C6D;
+  --accent: #F2842F;
+  /* Plan colours: Base, then one per scenario number. Scenario 1 keeps today's B orange. */
+  --c0: #455B8A; --c0-soft: #eceff4; --c0-ink: #253C6D;
+  --c1: #F2842F; --c1-soft: #fef3ea; --c1-ink: #794218;
+  --c2: #0E8A7E; --c2-soft: #e6f3f1; --c2-ink: #0a5a52;
+  --c3: #B83280; --c3-soft: #f8e9f2; --c3-ink: #7a1f55;
+  --good: #16a34a; --good-soft: #f0fdf4; --good-ink: #15803d;
+  --bad: #dc2626; --bad-soft: #fef2f2; --bad-ink: #b91c1c;
+  --warn: #ca8a04; --warn-soft: #fefce8; --warn-ink: #854d0e;
+  --radius: 2px;
+  --f: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --doc: #000; --bg: var(--s950); --card: var(--s900); --border: var(--s800); --hover: var(--s800);
+  --text: var(--s50); --muted: var(--s400);
+  --primary: #8f9db9; --primary-hover: #b4bed1; --primary-fg: #0d1526; --highlight: rgb(69 91 138 / .25); --highlight-ink: #c7cfdd;
+  --c0: #8f9db9; --c0-soft: rgb(69 91 138 / .25); --c0-ink: #c7cfdd;
+  --c1: #F2842F; --c1-soft: rgb(242 132 47 / .18); --c1-ink: #f9c197;
+  --c2: #2bb3a3; --c2-soft: rgb(43 179 163 / .18); --c2-ink: #9fe0d8;
+  --c3: #e05aa6; --c3-soft: rgb(224 90 166 / .18); --c3-ink: #f3b3d6;
+  --good: #4ade80; --good-soft: rgb(34 197 94 / .18); --good-ink: #86efac;
+  --bad: #f87171; --bad-soft: rgb(239 68 68 / .18); --bad-ink: #fca5a5;
+  --warn: #facc15; --warn-soft: rgb(234 179 8 / .16); --warn-ink: #fef08a;
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --doc: #000; --bg: var(--s950); --card: var(--s900); --border: var(--s800); --hover: var(--s800);
+  --text: var(--s50); --muted: var(--s400);
+  --primary: #8f9db9; --primary-hover: #b4bed1; --primary-fg: #0d1526; --highlight: rgb(69 91 138 / .25); --highlight-ink: #c7cfdd;
+  --c0: #8f9db9; --c0-soft: rgb(69 91 138 / .25); --c0-ink: #c7cfdd;
+  --c1: #F2842F; --c1-soft: rgb(242 132 47 / .18); --c1-ink: #f9c197;
+  --c2: #2bb3a3; --c2-soft: rgb(43 179 163 / .18); --c2-ink: #9fe0d8;
+  --c3: #e05aa6; --c3-soft: rgb(224 90 166 / .18); --c3-ink: #f3b3d6;
+  --good: #4ade80; --good-soft: rgb(34 197 94 / .18); --good-ink: #86efac;
+  --bad: #f87171; --bad-soft: rgb(239 68 68 / .18); --bad-ink: #fca5a5;
+  --warn: #facc15; --warn-soft: rgb(234 179 8 / .16); --warn-ink: #fef08a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--doc); color: var(--text); font: 14px/1.5 var(--f); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; }
+svg.i { width: 14px; height: 14px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- Document around the frames ---------- */
+.wrap { max-width: 1440px; margin: 0 auto; padding: 36px 16px 80px; }
+.col { max-width: 780px; }
+h1 { margin: 6px 0 0; font-size: 1.8rem; font-weight: 700; letter-spacing: -0.01em; }
+h2 { margin: 0 0 4px; font-size: 1.2rem; font-weight: 650; }
+.eyebrow { font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.lead { margin: 10px 0 0; color: var(--muted); font-size: 1rem; }
+section.doc { margin-top: 44px; display: flex; flex-direction: column; gap: 12px; }
+.sub { margin: 0; color: var(--muted); }
+.doc ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.doc li b { font-weight: 600; }
+.themes { display: inline-flex; gap: 2px; margin-top: 16px; padding: 2px; background: var(--hover); border: 1px solid var(--border); border-radius: var(--radius); }
+.themes button { padding: 3px 10px; font-size: .8rem; background: none; border: 0; border-radius: var(--radius); color: var(--muted); cursor: pointer; }
+.themes button.on { background: var(--card); color: var(--text); }
+.scroller { overflow-x: auto; padding-bottom: 6px; }
+
+/* Simple overview: one comparison table and the finish chart */
+table.cmp td, table.cmp th { padding: 10px 14px; vertical-align: top; }
+table.cmp th.plan { width: 22%; padding-top: 12px; padding-bottom: 12px; background: var(--card); }
+table.cmp th.plan button { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; padding: 0; text-align: left; background: none; border: 0; cursor: pointer; }
+table.cmp th.plan button:hover .pn { text-decoration: underline; }
+table.cmp th.plan .ph { font-size: .9rem; font-weight: 600; }
+table.cmp td.metric { width: 1%; color: var(--muted); white-space: nowrap; }
+table.cmp td b { font-size: 1rem; font-weight: 650; }
+table.cmp .cell { display: inline-flex; align-items: baseline; gap: 8px; }
+table.cmp ul { margin: 0; padding: 0; list-style: none; white-space: normal; }
+table.cmp col.best { background: color-mix(in srgb, var(--good-soft) 60%, transparent); }
+.fin.big .fin-row { height: 36px; }
+
+/* ---------- App frame ---------- */
+.frame { position: relative; min-width: 1340px; display: grid; grid-template-columns: 216px 1fr; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.frame.home { grid-template-columns: 1fr; min-width: 0; }
+.side { display: flex; flex-direction: column; gap: 12px; padding: 14px 12px; background: var(--card); border-right: 1px solid var(--border); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 1rem; }
+.logo { width: 24px; height: 24px; border-radius: var(--radius); background: var(--accent); }
+.newbtn { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 6px; font-weight: 500; color: var(--primary-fg); background: var(--primary); border: 0; border-radius: var(--radius); }
+.side-label { font-size: .7rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
+.side-item { padding: 6px 8px; border-radius: var(--radius); }
+.side-item.on { background: var(--hover); }
+.side-item b { display: block; font-weight: 500; }
+.side-item span { font-size: .8rem; color: var(--muted); }
+.app { min-width: 0; padding: 12px 24px 28px; }
+
+/* Title row with the plan tabs */
+.title-row { display: flex; align-items: center; gap: 14px; min-height: 44px; }
+.pname { font-size: 1.25rem; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; }
+.spacer { flex: 1; }
+.tabs { display: inline-flex; align-items: stretch; padding: 3px; gap: 2px; background: var(--hover); border: 1px solid var(--border); border-radius: var(--radius); }
+.tab { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; font-weight: 500; color: var(--muted); background: transparent; border: 0; border-radius: var(--radius); cursor: pointer; white-space: nowrap; }
+.tab:hover { color: var(--text); }
+.tab.on { color: var(--text); background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
+.tab:focus-visible, button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.tab .tname { max-width: 15ch; overflow: hidden; text-overflow: ellipsis; }
+.tab .more { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: -4px; padding: 0; color: var(--muted); background: none; border: 0; border-radius: var(--radius); cursor: pointer; visibility: hidden; }
+.tab.on .more, .tab:hover .more { visibility: visible; }
+.tab .more:hover { color: var(--text); background: var(--hover); }
+.tab.add { width: 28px; padding: 0; justify-content: center; }
+.tab.ov { margin-left: 6px; position: relative; }
+.tab.ov::before { content: ''; position: absolute; left: -5px; top: 5px; bottom: 5px; width: 1px; background: var(--border); }
+.tab input.rn { width: 15ch; height: 22px; padding: 0 4px; font: inherit; font-weight: 500; color: var(--text); background: var(--card); border: 1px solid var(--primary); border-radius: var(--radius); outline: none; }
+.sw { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 1px; background: var(--pc); }
+.count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; font-size: .72rem; font-weight: 700; color: var(--pc-ink); background: var(--pc-soft); border: 1px solid var(--pc); border-radius: var(--radius); }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; font-weight: 500; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; white-space: nowrap; }
+.btn:hover { background: var(--hover); }
+.btn:disabled { opacity: .5; cursor: default; }
+.icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; color: var(--muted); background: none; border: 0; border-radius: var(--radius); }
+.saved { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: .85rem; }
+
+/* A/B badges: A is always Base, B the open scenario in its own colour. */
+.ab { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; font-size: .7rem; font-weight: 700; line-height: 1; color: var(--pc-ink); background: var(--pc-soft); border: 1px solid var(--pc); border-radius: var(--radius); }
+
+/* Step bar */
+.steps { display: flex; align-items: stretch; margin: 4px 0 16px; border-bottom: 1px solid var(--border); }
+.step { display: flex; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: -1px; font-weight: 600; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
+.step:hover { color: var(--text); background: var(--hover); }
+.step.on { color: var(--text); border-bottom-color: var(--accent); }
+.seam { display: flex; align-items: center; gap: 6px; padding: 0 4px; color: var(--s300); }
+.seam-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; font-weight: 600; color: var(--text); background: var(--card); border: 1px solid color-mix(in srgb, var(--text) 20%, transparent); border-radius: var(--radius); cursor: pointer; white-space: nowrap; }
+.seam-btn .i { color: var(--primary); width: 12px; height: 12px; fill: currentColor; }
+.seam-btn.due { color: var(--highlight-ink); background: var(--highlight); border-color: var(--primary); }
+.st-ok { color: var(--good); } .st-stale { color: var(--warn); } .st-solving { color: var(--accent); }
+.spin { width: 12px; height: 12px; border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: sp .7s linear infinite; }
+@keyframes sp { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+/* Cards and tables */
+.card { min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); }
+.card-h { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px 6px 16px; }
+.card-h h4 { margin: 0; font-size: .95rem; font-weight: 600; }
+.card-h .tools { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.lbl { font-size: .7rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+table.g { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
+table.g th { padding: 6px 10px; font-size: .7rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; text-align: left; color: var(--muted); background: var(--bg); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); white-space: nowrap; }
+table.g td { padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+table.g tr:last-child td { border-bottom: 0; }
+table.g .num { text-align: right; }
+table.g td.chg { background: var(--pc-soft); box-shadow: inset 0 0 0 1px var(--pc); font-weight: 600; }
+table.g td.chg s { margin-right: 6px; font-weight: 400; color: var(--pc-ink); }
+table.g th.plan { text-transform: none; letter-spacing: 0; font-size: .8rem; color: var(--text); }
+.ph { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.ph .pn { overflow: hidden; text-overflow: ellipsis; }
+.ph .i { width: 12px; height: 12px; color: var(--warn); }
+.muted { color: var(--muted); }
+td.dim, .dim { opacity: .45; }
+.ui-tag { display: inline-block; padding: 1px 7px; font-size: .72rem; font-weight: 600; line-height: 1.5; white-space: nowrap; border-radius: var(--radius); }
+.ui-tag.good { color: var(--good-ink); background: var(--good-soft); }
+.ui-tag.bad { color: var(--bad-ink); background: var(--bad-soft); }
+.ui-tag.same { color: var(--muted); background: var(--hover); }
+.ui-tag.warn { color: var(--warn-ink); background: var(--warn-soft); }
+.pdot { display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 1px; vertical-align: -1px; }
+.placeholder { display: grid; place-items: center; height: 220px; color: var(--muted); background: repeating-linear-gradient(135deg, transparent 0 8px, var(--hover) 8px 9px); border-top: 1px solid var(--border); }
+
+/* Setup */
+.ab-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.ab-seg { display: inline-flex; overflow: hidden; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); }
+.ab-seg button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; font-weight: 500; color: var(--muted); background: transparent; border: 0; cursor: pointer; }
+.ab-seg button + button { border-left: 1px solid var(--border); }
+.ab-seg button.on { color: var(--text); background: var(--pc-soft); }
+.spine { margin-left: -17px; padding-left: 14px; border-left: 3px solid var(--pc); }
+.setup-grid { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; margin-bottom: 16px; }
+input[type=checkbox] { accent-color: var(--primary); }
+
+/* Schedule (one plan, or A against B) */
+.sched { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 16px; margin-bottom: 16px; }
+.kpi { padding: 14px 16px; }
+.kpi .val { display: flex; align-items: baseline; gap: 8px; margin: 6px 0 4px; }
+.kpi .from { color: var(--muted); }
+.kpi b { font-size: 1.35rem; font-weight: 650; letter-spacing: -0.01em; }
+.empty { display: grid; place-items: center; gap: 10px; padding: 60px 0; color: var(--muted); }
+
+/* Finish chart: a row per project, a dot per plan on one date axis */
+.fin { padding: 4px 16px 12px; }
+.fin-axis, .fin-row { display: grid; grid-template-columns: 170px 1fr var(--deltas, 0px); align-items: center; gap: 12px; }
+.fin-axis { height: 22px; font-size: .72rem; color: var(--muted); }
+.fin-row { height: 30px; border-top: 1px solid var(--border); }
+.fin-name { display: flex; align-items: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fin-name .prio { margin-left: 6px; font-size: .72rem; color: var(--muted); }
+.track { position: relative; height: 100%; }
+.track .tick { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); }
+.fin-axis .track span { position: absolute; top: 3px; transform: translateX(-50%); }
+.track .span { position: absolute; top: 50%; height: 1px; background: var(--s400); }
+.track .dot { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; background: var(--pc); border: 1.5px solid var(--card); border-radius: 1px; }
+.track .dot.stale { background: var(--card); border: 2px solid var(--pc); opacity: .55; }
+.track .dl { position: absolute; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; background: var(--text); transform: rotate(45deg); }
+.deltas { display: grid; grid-auto-flow: column; grid-auto-columns: 72px; gap: 6px; justify-items: end; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: .8rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend .dlm { width: 7px; height: 7px; background: var(--text); transform: rotate(45deg); }
+
+/* Overview */
+.overview { display: flex; flex-direction: column; gap: 16px; margin-top: 14px; }
+.overview .cell { display: inline-flex; align-items: center; gap: 8px; }
+.spark { display: block; }
+/* Tab menu and toast */
+.menu { position: fixed; z-index: 10; min-width: 170px; padding: 4px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 2px 4px -1px rgb(0 0 0 / .08), 0 6px 16px -4px rgb(0 0 0 / .12); }
+.menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; text-align: left; background: none; border: 0; border-radius: var(--radius); cursor: pointer; }
+.menu button:hover:not(:disabled) { background: var(--hover); }
+.menu button:disabled { opacity: .45; cursor: default; }
+.menu button.danger { color: var(--bad); }
+.toast { position: absolute; right: 20px; bottom: 20px; padding: 10px 14px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 16px -4px rgb(0 0 0 / .15); }
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="col">
+    <div class="eyebrow">Team Planner · M2.4 · Mockup</div>
+    <h1>Scenarios</h1>
+    <p class="lead">Up to three scenarios per plan, each compared with Base, plus an Overview from two scenarios on.</p>
+    <div class="themes" role="group" aria-label="Theme">
+      <button type="button" data-theme-set="light">Light</button><button type="button" data-theme-set="" class="on">System</button><button type="button" data-theme-set="dark">Dark</button>
+    </div>
+  </header>
+
+  <section class="doc">
+    <h2>Plan page</h2>
+    <p class="sub">Clickable. Try: switch tabs, the menu on a scenario tab (rename, duplicate, delete), + to add one, double-click a name to rename it, Plan A &amp; B in Scenario 3, and a plan name in the Overview.</p>
+    <div class="scroller"><div class="frame" id="frame">
+      <aside class="side">
+        <div class="brand"><span class="logo"></span>Team Planner</div>
+        <div class="newbtn"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New plan</div>
+        <div class="side-label">Plans</div>
+        <div class="side-item on"><b>Q1 2027 roadmap</b><span>5 projects · 10 tasks</span></div>
+        <div class="side-item"><b>Platform rebuild</b><span>3 projects · 24 tasks</span></div>
+        <div class="side-item"><b>Support rota</b><span>2 projects · 6 tasks</span></div>
+      </aside>
+      <div class="app" id="app"></div>
+    </div></div>
+  </section>
+
+  <section class="doc col">
+    <h2>Agreed</h2>
+    <ul>
+      <li><b>Tabs</b> replace Base / Compare: Base, the scenarios, +, then Overview. + hides at three scenarios; Overview shows from two.</li>
+      <li><b>Names</b> start as Scenario 1–3, the lowest free number, and never shift when one is deleted. Rename from the tab menu or by double-click; long names are cut off in the tab, in full on hover.</li>
+      <li><b>Inside a scenario</b> A is Base and B the scenario, as today. Plan A &amp; B plans only those two. No Plan all anywhere.</li>
+      <li><b>Tab menu</b>: Rename, Duplicate (inputs, and its plan when up to date), Delete.</li>
+      <li><b>Save as new plan</b> copies the open scenario.</li>
+      <li><b>Overview</b>: a comparison table (everything done, deadlines met, changes), project finish, and team load. Everything against Base. Out-of-date and unplanned scenarios are greyed and never count as best.</li>
+      <li><b>Home cards</b> show no scenario info; today's B tag goes.</li>
+    </ul>
+  </section>
+
+  <section class="doc col">
+    <h2>To confirm</h2>
+    <ul>
+      <li><b>One colour per scenario number</b> (orange, teal, berry), used for B in that scenario's tab and everywhere in the Overview, so a scenario keeps its colour. Today B is always orange.</li>
+      <li><b>Best</b> = fewest missed deadlines, then earliest finish. A scenario that leaves a project out can win, as Drop Billing does here.</li>
+      <li><b>Duplicate</b> names the copy "&lt;name&gt; copy".</li>
+      <li><b>Overview position</b>: last in the tab group, after +, set apart by a divider.</li>
+    </ul>
+  </section>
+</div>
+
+<div class="menu" id="menu" hidden></div>
+
+<script>
+const $ = s => document.querySelector(s)
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const clone = o => JSON.parse(JSON.stringify(o))
+const D = s => new Date(s + 'T00:00:00')
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const fmt = s => `${D(s).getDate()} ${MON[D(s).getMonth()]}`
+const fmtY = s => `${fmt(s)} ${D(s).getFullYear()}`
+/** Working days from a to b, negative when b is earlier. */
+function wd(a, b) {
+  if (a === b) return 0
+  let x = D(a), y = D(b), sign = 1
+  if (x > y) { [x, y] = [y, x]; sign = -1 }
+  let n = 0
+  const d = new Date(x)
+  while (d < y) { d.setDate(d.getDate() + 1); if (d.getDay() % 6 !== 0) n++ }
+  return sign * n
+}
+
+const ICONS = {
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  more: '<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  play: '<path d="M7 5l12 7-12 7z"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
+  warn: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
+  clone: '<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
+  bars: '<path d="M4 20V11M10 20V5M16 20v-6M2 20h20"/>',
+  pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  replay: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+}
+const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`
+
+/* ---------- Data ---------- */
+const START = '2026-10-07', END = '2027-02-12'
+const TEAMS = [{ key: 'be', name: 'Backend' }, { key: 'fe', name: 'Frontend' }, { key: 'po', name: 'PO' }, { key: 'de', name: 'Design' }, { key: 'qa', name: 'QA' }]
+const PROJECTS = [
+  { key: 'co', name: 'Checkout', color: '#4f46e5', prio: 1, deadline: '2026-12-15' },
+  { key: 'bi', name: 'Billing', color: '#0891b2', prio: 1, deadline: '2026-11-30' },
+  { key: 'mo', name: 'Mobile app', color: '#16a34a', prio: 2, deadline: '2027-01-20' },
+  { key: 'da', name: 'Data platform', color: '#d97706', prio: 2, deadline: null },
+  { key: 'on', name: 'Onboarding', color: '#dc2626', prio: 3, deadline: '2027-01-10' },
+]
+const TASKS = [
+  { key: 'pay', name: 'Payment provider switch', project: 'co' }, { key: 'exp', name: 'Express checkout UI', project: 'co' },
+  { key: 'inv', name: 'Invoice engine', project: 'bi' }, { key: 'tax', name: 'Tax rules', project: 'bi' },
+  { key: 'off', name: 'Offline sync', project: 'mo' }, { key: 'push', name: 'Push notifications', project: 'mo' },
+  { key: 'evt', name: 'Event pipeline', project: 'da' }, { key: 'rep', name: 'Reporting API', project: 'da' },
+  { key: 'gui', name: 'Guided setup', project: 'on' }, { key: 'mail', name: 'Welcome emails', project: 'on' },
+]
+const DEADLINES = [
+  { kind: 'task', key: 'pay', name: 'Payment provider switch', project: 'co', deadline: '2026-11-20' },
+  ...PROJECTS.filter(p => p.deadline).map(p => ({ kind: 'project', key: p.key, name: p.name, project: p.key, deadline: p.deadline })),
+].sort((a, b) => a.deadline.localeCompare(b.deadline))
+const proj = k => PROJECTS.find(p => p.key === k)
+
+const base = {
+  slot: 0, name: 'Base', status: 'ok',
+  inputs: { sizes: { be: 3, fe: 2, po: 1, de: 1 }, out: [] },
+  result: {
+    projects: { co: '2026-12-04', bi: '2026-12-07', mo: '2027-01-22', da: '2027-01-25', on: '2027-01-08' },
+    tasks: { pay: '2026-11-18', exp: '2026-12-04', inv: '2026-12-07', tax: '2026-12-02', off: '2027-01-22', push: '2027-01-12', evt: '2027-01-25', rep: '2027-01-15', gui: '2027-01-08', mail: '2026-12-18' },
+    load: { be: 92, fe: 71, po: 48, de: 35 },
+  },
+}
+let scen = [
+  {
+    slot: 1, name: 'Hire 1 dev', status: 'ok',
+    inputs: { sizes: { be: 4, fe: 2, po: 1, de: 1 }, out: [] },
+    result: {
+      projects: { co: '2026-11-27', bi: '2026-12-03', mo: '2027-01-14', da: '2027-01-13', on: '2027-01-04' },
+      tasks: { pay: '2026-11-13', exp: '2026-11-27', inv: '2026-12-03', tax: '2026-11-30', off: '2027-01-14', push: '2027-01-06', evt: '2027-01-13', rep: '2027-01-04', gui: '2027-01-04', mail: '2026-12-16' },
+      load: { be: 84, fe: 76, po: 51, de: 37 },
+    },
+  },
+  {
+    slot: 2, name: 'Drop Billing', status: 'ok',
+    inputs: { sizes: { be: 3, fe: 2, po: 1, de: 1 }, out: ['bi'] },
+    result: {
+      projects: { co: '2026-12-01', bi: null, mo: '2027-01-08', da: '2027-01-19', on: '2026-12-21' },
+      tasks: { pay: '2026-11-16', exp: '2026-12-01', inv: null, tax: null, off: '2027-01-08', push: '2026-12-22', evt: '2027-01-19', rep: '2027-01-11', gui: '2026-12-21', mail: '2026-12-09' },
+      load: { be: 88, fe: 64, po: 41, de: 30 },
+    },
+  },
+  {
+    slot: 3, name: 'Scenario 3', status: 'stale',
+    inputs: { sizes: { be: 3, fe: 3, po: 1, de: 1, qa: 1 }, out: [] },
+    result: {
+      projects: { co: '2026-12-02', bi: '2026-12-07', mo: '2027-01-15', da: '2027-01-25', on: '2026-12-30' },
+      tasks: { pay: '2026-11-18', exp: '2026-12-02', inv: '2026-12-07', tax: '2026-12-02', off: '2027-01-15', push: '2027-01-05', evt: '2027-01-25', rep: '2027-01-15', gui: '2026-12-30', mail: '2026-12-11' },
+      load: { be: 92, fe: 58, po: 48, de: 35, qa: 40 },
+    },
+  },
+]
+
+const S = { view: 'overview', section: 'schedule', side: 'b', menu: null, renaming: null, solving: null, toast: '' }
+const planOf = v => (v === 'base' ? base : scen.find(s => s.slot === v))
+const pc = slot => `--pc:var(--c${slot});--pc-soft:var(--c${slot}-soft);--pc-ink:var(--c${slot}-ink)`
+const plans = () => [base, ...scen]
+
+function changes(p) {
+  if (p.slot === 0) return 0
+  const a = base.inputs, b = p.inputs
+  const keys = new Set([...Object.keys(a.sizes), ...Object.keys(b.sizes)])
+  let n = 0
+  for (const k of keys) if (a.sizes[k] !== b.sizes[k]) n++
+  return n + b.out.length
+}
+
+function summary(p) {
+  if (!p.result) return null
+  const r = p.result
+  const finish = Object.values(r.projects).filter(Boolean).sort().at(-1)
+  const dls = DEADLINES.map(d => {
+    const f = d.kind === 'project' ? r.projects[d.key] : r.tasks[d.key]
+    return { ...d, finish: f, late: f == null ? null : Math.max(0, wd(d.deadline, f)) }
+  })
+  const inPlan = dls.filter(d => d.late != null)
+  return { finish, dls, total: inPlan.length, met: inPlan.filter(d => d.late === 0).length }
+}
+
+/** The best up-to-date scenario: fewest missed deadlines, then earliest finish. */
+function best() {
+  const c = scen.filter(s => s.status === 'ok' && s.result).map(s => ({ s, m: summary(s) }))
+  c.sort((a, b) => (a.m.total - a.m.met) - (b.m.total - b.m.met) || a.m.finish.localeCompare(b.m.finish))
+  return c[0]
+}
+
+function dtag(d) {
+  if (d == null) return ''
+  const cls = d < 0 ? 'good' : d > 0 ? 'bad' : 'same'
+  return `<span class="ui-tag ${cls}">${d === 0 ? '±0' : `${d < 0 ? '−' : '+'}${Math.abs(d)} d`}</span>`
+}
+const pct = s => ((D(s) - D(START)) / (D(END) - D(START))) * 100
+
+function statusTag(p) {
+  if (p.slot === 0 || S.solving === p.slot) return S.solving === p.slot ? '<span class="ui-tag same">Planning…</span>' : ''
+  if (p.status === 'stale') return '<span class="ui-tag warn">Out of date</span>'
+  if (p.status === 'none') return '<span class="ui-tag same">Not planned</span>'
+  return ''
+}
+function colHead(p) {
+  const st = p.slot && p.status === 'stale' ? `<span title="Out of date">${ic('warn')}</span>` : ''
+  return `<span class="ph" style="${pc(p.slot)}"><i class="sw"></i><span class="pn" title="${esc(p.name)}">${esc(p.name)}</span>${st}</span>`
+}
+
+/* ---------- Title row ---------- */
+function titleRow() {
+  const tabs = [`<button type="button" class="tab ${S.view === 'base' ? 'on' : ''}" data-view="base">Base</button>`]
+  for (const s of scen) {
+    const on = S.view === s.slot
+    const name = S.renaming === s.slot
+      ? `<input class="rn" maxlength="30" value="${esc(s.name)}" aria-label="Scenario name">`
+      : `<span class="tname" title="${esc(s.name)}">${esc(s.name)}</span>`
+    tabs.push(`<div class="tab ${on ? 'on' : ''}" role="button" tabindex="0" data-view="${s.slot}" style="${pc(s.slot)}">
+      <i class="sw"></i>${name}<button type="button" class="more" data-menu="${s.slot}" aria-label="Scenario menu">${ic('more')}</button></div>`)
+  }
+  if (scen.length < 3) tabs.push(`<button type="button" class="tab add" data-add title="New scenario" aria-label="New scenario">${ic('plus')}</button>`)
+  if (scen.length >= 2) tabs.push(`<button type="button" class="tab ov ${S.view === 'overview' ? 'on' : ''}" data-view="overview">${ic('bars')}Overview</button>`)
+  const p = typeof S.view === 'number' ? planOf(S.view) : null
+  return `<div class="title-row">
+    <span class="pname">Q1 2027 roadmap</span>
+    <nav class="tabs" aria-label="Base and scenarios">${tabs.join('')}</nav>
+    <span class="spacer"></span>
+    ${p ? `<button type="button" class="btn" data-save title="Start a new plan from ${esc(p.name)}. This plan and its scenarios stay as they are.">${ic('clone')}Save as new plan</button>` : ''}
+    <span class="saved">${ic('check')}Saved</span>
+    <span class="icon-btn">${ic('undo')}</span><span class="icon-btn">${ic('redo')}</span>
+  </div>`
+}
+
+/* ---------- Step bar ---------- */
+function stepBar() {
+  const p = planOf(S.view)
+  const solving = S.solving === p.slot
+  const st = solving ? 'solving' : p.status
+  const due = !solving && st !== 'ok'
+  const icon = solving ? '<span class="spin"></span>' : st === 'ok' ? `<span class="st-ok">${ic('check')}</span>` : st === 'stale' ? `<span class="st-stale">${ic('warn')}</span>` : ''
+  return `<nav class="steps">
+    <button type="button" class="step ${S.section === 'setup' ? 'on' : ''}" data-step="setup">Setup</button>
+    <div class="seam">${ic('chev')}
+      <button type="button" class="seam-btn ${due ? 'due' : ''}" data-plan ${solving ? 'disabled' : ''}>${ic('play')}${p.slot ? 'Plan A &amp; B' : 'Plan'}</button>
+    ${ic('chev')}</div>
+    <button type="button" class="step ${S.section === 'schedule' ? 'on' : ''}" data-step="schedule">Schedule ${icon}</button>
+  </nav>`
+}
+
+/* ---------- Setup ---------- */
+function setupView() {
+  const p = planOf(S.view)
+  if (!p.slot) return `<div class="setup-grid">${teamsCard(base, false)}${projectsCard(base, false)}</div>${tasksCard()}`
+  const shown = S.side === 'a' ? base : p
+  const n = changes(p)
+  return `<div class="ab-bar">
+      <div class="ab-seg">
+        <button type="button" class="${S.side === 'a' ? 'on' : ''}" data-side="a" style="${pc(0)}"><span class="ab">A</span>Base ${ic('lock')}</button>
+        <button type="button" class="${S.side === 'b' ? 'on' : ''}" data-side="b" style="${pc(p.slot)}"><span class="ab">B</span>${esc(p.name)}${n ? `<span class="count">${n}</span>` : ''}</button>
+      </div>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-reset ${n ? '' : 'disabled'}>${ic('replay')}Reset B</button>
+    </div>
+    <div class="spine" style="${pc(shown.slot)}">
+      <div class="setup-grid">${teamsCard(shown, S.side === 'b')}${projectsCard(shown, S.side === 'b')}</div>${tasksCard()}
+    </div>`
+}
+function teamsCard(p, diff) {
+  const rows = TEAMS.filter(t => t.key in p.inputs.sizes || (diff && t.key in base.inputs.sizes)).map(t => {
+    const was = base.inputs.sizes[t.key], now = p.inputs.sizes[t.key]
+    const added = diff && was == null
+    const cell = diff && was !== now
+      ? `<td class="num chg"><s>${was ?? '—'}</s>${now ?? 0}</td>`
+      : `<td class="num">${now}</td>`
+    return `<tr><td class="${added ? 'chg' : ''}">${t.name}</td>${cell}</tr>`
+  })
+  return `<div class="card" style="${pc(p.slot)}"><div class="card-h"><h4>Teams</h4></div>
+    <table class="g"><tr><th>Team</th><th class="num">People</th></tr>${rows.join('')}</table></div>`
+}
+function projectsCard(p, diff) {
+  const rows = PROJECTS.map(x => {
+    const out = p.inputs.out.includes(x.key)
+    return `<tr><td><i class="pdot" style="background:${x.color}"></i>${x.name}</td><td>P${x.prio}</td><td>${x.deadline ? fmtY(x.deadline) : '<span class="muted">—</span>'}</td>
+      ${diff ? `<td class="${out ? 'chg' : ''}"><input type="checkbox" data-out="${x.key}" ${out ? 'checked' : ''} aria-label="Leave ${x.name} out"></td>` : ''}</tr>`
+  })
+  return `<div class="card" style="${pc(p.slot)}"><div class="card-h"><h4>Projects</h4></div>
+    <table class="g"><tr><th>Project</th><th>Priority</th><th>Deadline</th>${diff ? '<th>Left out</th>' : ''}</tr>${rows.join('')}</table></div>`
+}
+const tasksCard = () => `<div class="card"><div class="card-h"><h4>Tasks</h4></div><div class="placeholder">Tasks grid, as today</div></div>`
+
+/* ---------- Schedule ---------- */
+function scheduleView() {
+  const p = planOf(S.view)
+  if (!p.result) return `<div class="card"><div class="empty">Not planned yet.</div></div>`
+  const a = summary(base), b = summary(p), cmp = p.slot > 0
+  const done = cmp
+    ? `<div class="val"><span class="from">${fmt(a.finish)} →</span><b>${fmtY(b.finish)}</b></div>${dtag(wd(a.finish, b.finish))}`
+    : `<div class="val"><b>${fmtY(a.finish)}</b></div>`
+  const dl = cmp
+    ? `<div class="val"><span class="from">${a.met} of ${a.total} →</span><b>${b.met} of ${b.total}</b></div>`
+    : `<div class="val"><b>${a.met} of ${a.total}</b></div>`
+  const shown = cmp ? [base, p] : [base]
+  return `<div class="sched ${p.status === 'stale' ? '' : ''}">
+      <div class="card kpi"><span class="lbl">Everything done</span>${done}</div>
+      <div class="card kpi"><span class="lbl">Deadlines met</span>${dl}</div>
+      <div class="card"><div class="card-h"><span class="lbl">Project finish</span><span class="tools">${legend(shown)}</span></div>${finishChart(shown, cmp)}</div>
+    </div>
+    <div class="card"><div class="card-h"><h4>Timeline</h4></div><div class="placeholder">Timeline, as today: A and B lanes for this scenario</div></div>`
+}
+function legend(ps) {
+  return `<span class="legend">${ps.map(p => `<span style="${pc(p.slot)}"><i class="sw"></i>${esc(p.name)}</span>`).join('')}<span><i class="dlm"></i>Deadline</span></span>`
+}
+
+/** A row per project, one dot per plan; deltas against Base on the right, one column per scenario. */
+function finishChart(ps, withDeltas, big) {
+  const others = ps.filter(p => p.slot)
+  const deltas = withDeltas ? `${others.length * 72 + (others.length - 1) * 6}px` : '0px'
+  const months = ['2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01']
+  const axis = `<div class="fin-axis"><span></span><div class="track">${months.map(m => `<span style="left:${pct(m)}%">${MON[D(m).getMonth()]}</span>`).join('')}</div>
+    ${withDeltas ? `<div class="deltas">${others.map(p => `<span class="ph" style="${pc(p.slot)}"><i class="sw"></i></span>`).join('')}</div>` : '<span></span>'}</div>`
+  const rows = PROJECTS.map(x => {
+    const pts = ps.filter(p => p.result && p.result.projects[x.key]).map(p => ({ p, at: p.result.projects[x.key] }))
+    const xs = pts.map(q => pct(q.at))
+    const span = xs.length > 1 ? `<i class="span" style="left:${Math.min(...xs)}%;width:${Math.max(...xs) - Math.min(...xs)}%"></i>` : ''
+    const ticks = months.map(m => `<i class="tick" style="left:${pct(m)}%"></i>`).join('')
+    const dl = x.deadline ? `<i class="dl" style="left:${pct(x.deadline)}%" title="Deadline ${fmtY(x.deadline)}"></i>` : ''
+    const dots = pts.map(q => `<i class="dot ${q.p.slot && q.p.status !== 'ok' ? 'stale' : ''}" style="${pc(q.p.slot)};left:${pct(q.at)}%" title="${esc(q.p.name)}: ${fmtY(q.at)}"></i>`).join('')
+    const ds = withDeltas ? `<div class="deltas">${others.map(p => {
+      if (!p.result) return '<span class="muted">—</span>'
+      const f = p.result.projects[x.key], b0 = base.result.projects[x.key]
+      const inner = f == null ? '<span class="muted">Left out</span>' : dtag(wd(b0, f))
+      return `<span class="${p.status !== 'ok' ? 'dim' : ''}">${inner}</span>`
+    }).join('')}</div>` : '<span></span>'
+    return `<div class="fin-row"><span class="fin-name"><i class="pdot" style="background:${x.color}"></i>${x.name}<span class="prio">P${x.prio}</span></span>
+      <div class="track">${ticks}${span}${dl}${dots}</div>${ds}</div>`
+  })
+  return `<div class="fin ${big ? 'big' : ''}" style="--deltas:${deltas}">${axis}${rows.join('')}</div>`
+}
+
+/* ---------- Overview ---------- */
+/** What a scenario changes, in words: team sizes, added and removed teams, projects left out. */
+function changeList(p) {
+  const a = base.inputs.sizes, b = p.inputs.sizes, out = []
+  for (const t of TEAMS) {
+    if (a[t.key] == null && b[t.key] != null) out.push(`${t.name} added (${b[t.key]})`)
+    else if (a[t.key] != null && !b[t.key]) out.push(`${t.name} off`)
+    else if (a[t.key] !== b[t.key]) out.push(`${t.name} ${a[t.key]} → ${b[t.key]}`)
+  }
+  for (const k of p.inputs.out) out.push(`${proj(k).name} left out`)
+  return out
+}
+function overviewSimple() {
+  const ps = plans(), sums = new Map(ps.map(p => [p.slot, summary(p)])), top = best(), a = sums.get(0)
+  const head = ps.map(p => {
+    const tag = top && top.s === p && S.solving !== p.slot ? '<span class="ui-tag good">Best</span>' : statusTag(p)
+    return `<th class="plan"><button type="button" data-open="${p.slot}">${colHead(p)}${tag || '<span class="ui-tag" style="visibility:hidden">·</span>'}</button></th>`
+  }).join('')
+  const row = (label, f) => `<tr><td class="metric">${label}</td>${ps.map(p => {
+    const m = sums.get(p.slot)
+    return m ? `<td class="${dimCls(p)}">${f(p, m)}</td>` : '<td class="muted">—</td>'
+  }).join('')}</tr>`
+  const rows = [
+    row('Everything done', (p, m) => `<span class="cell"><b>${fmtY(m.finish)}</b>${p.slot ? dtag(wd(a.finish, m.finish)) : ''}</span>`),
+    row('Deadlines met', (p, m) => {
+      const missed = m.dls.filter(d => d.late > 0)
+      return `<b>${m.met} of ${m.total}</b>${missed.length ? `<div class="muted">${missed.map(d => `${esc(d.name)} ${d.late} d late`).join('<br>')}</div>` : ''}`
+    }),
+    `<tr><td class="metric">Changes</td>${ps.map(p => p.slot
+      ? `<td><ul>${changeList(p).map(c => `<li>${esc(c)}</li>`).join('') || '<li class="muted">None yet</li>'}</ul></td>`
+      : '<td class="muted">—</td>').join('')}</tr>`,
+  ]
+  const cols = ps.map(p => `<col${top && top.s === p ? ' class="best"' : ''}>`).join('')
+  return `<div class="overview">
+    <div class="card"><table class="g cmp"><colgroup><col>${cols}</colgroup><tr><th></th>${head}</tr>${rows.join('')}</table></div>
+    <div class="card"><div class="card-h"><h4>Project finish</h4><span class="tools">${legend(ps)}</span></div>${finishChart(ps, false, true)}</div>
+    ${teamsLoadCard(ps)}
+  </div>`
+}
+
+const overview = overviewSimple
+function planCols(ps) { return ps.map(p => `<th class="plan" style="width:170px">${colHead(p)}</th>`).join('') }
+const dimCls = p => (p.slot && p.status !== 'ok' ? 'dim' : '')
+
+function spark(busy, seed, slot) {
+  const n = 18, w = 64, h = 18
+  const pts = Array.from({ length: n }, (_, i) => {
+    const tail = i > 13 ? (n - i) / 5 : 1
+    return Math.min(1, Math.max(0.02, (busy / 100) * tail + Math.sin(seed * 3.1 + i * 1.7) * 0.12))
+  })
+  const xy = pts.map((v, i) => `${((i / (n - 1)) * w).toFixed(1)},${(h - v * h).toFixed(1)}`).join(' ')
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">
+    <polygon points="0,${h} ${xy} ${w},${h}" style="fill:var(--c${slot});fill-opacity:.18"/>
+    <polyline points="${xy}" style="fill:none;stroke:var(--c${slot});stroke-width:1.5"/></svg>`
+}
+function teamsLoadCard(ps) {
+  const teams = TEAMS.filter(t => ps.some(p => t.key in p.inputs.sizes))
+  const rows = teams.map((t, ti) => {
+    const cells = ps.map(p => {
+      const size = p.inputs.sizes[t.key]
+      if (size == null || size === 0) return '<td class="muted">—</td>'
+      if (!p.result) return `<td class="muted">${size} ${size === 1 ? 'person' : 'people'}</td>`
+      const busy = p.result.load[t.key] ?? 0
+      const d = p.slot && base.result.load[t.key] != null ? busy - base.result.load[t.key] : null
+      const was = base.inputs.sizes[t.key]
+      return `<td class="${dimCls(p)}" title="${size} ${size === 1 ? 'person' : 'people'}"><span class="cell">${spark(busy, ti + p.slot * 7, p.slot)}<b>${busy}%</b>
+        ${d ? `<span class="muted">${d > 0 ? '+' : '−'}${Math.abs(d)}</span>` : ''}${p.slot && was !== size ? `<span class="ui-tag same">${was ?? 0} → ${size}</span>` : ''}</span></td>`
+    })
+    return `<tr><td>${t.name}</td>${cells.join('')}</tr>`
+  })
+  return `<div class="card"><div class="card-h"><h4>Team load</h4><span class="tools muted" style="font-size:.8rem">Busy share of each team's time</span></div>
+    <table class="g"><tr><th>Team</th>${planCols(ps)}</tr>${rows.join('')}</table></div>`
+}
+
+/* ---------- Render ---------- */
+function render() {
+  const body = S.view === 'overview' ? overview() : stepBar() + (S.section === 'setup' ? setupView() : scheduleView())
+  $('#app').innerHTML = titleRow() + body + (S.toast ? `<div class="toast">${esc(S.toast)}</div>` : '')
+  const rn = $('input.rn')
+  if (rn) { rn.focus(); rn.select() }
+}
+
+/* ---------- Actions ---------- */
+const freeSlot = () => [1, 2, 3].find(n => !scen.some(s => s.slot === n))
+function addScenario(from) {
+  const slot = freeSlot()
+  if (!slot) return
+  const s = from
+    ? { slot, name: `${from.name} copy`.slice(0, 30), status: from.status === 'ok' ? 'ok' : 'none', inputs: clone(from.inputs), result: from.status === 'ok' ? clone(from.result) : null }
+    : { slot, name: `Scenario ${slot}`, status: 'none', inputs: clone(base.inputs), result: null }
+  scen.push(s)
+  scen.sort((a, b) => a.slot - b.slot)
+  Object.assign(S, { view: slot, section: from ? 'schedule' : 'setup', side: 'b' })
+}
+function removeScenario(slot) {
+  const s = planOf(slot)
+  if (!confirm(`Delete ${s.name}? Its inputs and plans go too.`)) return
+  scen = scen.filter(x => x !== s)
+  if (S.view === slot || (S.view === 'overview' && scen.length < 2)) S.view = 'base'
+}
+function commitRename(input) {
+  const s = planOf(S.renaming)
+  if (!s) return
+  const v = input.value.trim()
+  if (v) s.name = v.slice(0, 30)
+  S.renaming = null
+  render()
+}
+function touched(p) { if (p.status === 'ok') p.status = 'stale' }
+function plan() {
+  const p = planOf(S.view)
+  S.solving = p.slot
+  render()
+  setTimeout(() => {
+    if (p.slot) {
+      if (!p.result) p.result = clone(base.result)
+      for (const k of p.inputs.out) p.result.projects[k] = null
+      for (const t of TASKS) if (p.inputs.out.includes(t.project)) p.result.tasks[t.key] = null
+    }
+    p.status = 'ok'
+    S.solving = null
+    S.section = 'schedule'
+    render()
+  }, 1200)
+}
+function openMenu(slot, btn) {
+  const m = $('#menu'), r = btn.getBoundingClientRect()
+  S.menu = slot
+  m.innerHTML = `<button type="button" data-act="rename" data-slot="${slot}">${ic('pencil')}Rename</button>
+    <button type="button" data-act="dup" data-slot="${slot}" ${scen.length >= 3 ? 'disabled title="Up to three scenarios"' : ''}>${ic('clone')}Duplicate</button>
+    <button type="button" data-act="del" data-slot="${slot}" class="danger">${ic('trash')}Delete</button>`
+  m.style.left = `${r.left}px`
+  m.style.top = `${r.bottom + 4}px`
+  m.hidden = false
+}
+function closeMenu() { S.menu = null; $('#menu').hidden = true }
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('#menu') && !e.target.closest('[data-menu]')) closeMenu()
+  if (e.target.matches('input.rn')) return
+  const t = e.target.closest('[data-theme-set],[data-act],[data-menu],[data-add],[data-view],[data-open],[data-step],[data-side],[data-plan],[data-reset],[data-out],[data-save]')
+  if (!t) return
+  const d = t.dataset
+  if ('themeSet' in d) {
+    if (d.themeSet) document.documentElement.dataset.theme = d.themeSet
+    else delete document.documentElement.dataset.theme
+    document.querySelectorAll('[data-theme-set]').forEach(b => b.classList.toggle('on', b === t))
+    return
+  }
+  if ('act' in d) {
+    const slot = +d.slot
+    closeMenu()
+    if (d.act === 'rename') { S.view = slot; S.renaming = slot }
+    if (d.act === 'dup') addScenario(planOf(slot))
+    if (d.act === 'del') removeScenario(slot)
+  } else if ('menu' in d) {
+    e.stopPropagation()
+    if (S.menu === +d.menu) return closeMenu()
+    openMenu(+d.menu, t)
+    return
+  } else if ('add' in d) addScenario()
+  else if ('view' in d) {
+    const v = d.view === 'base' || d.view === 'overview' ? d.view : +d.view
+    if (S.view === v) return
+    S.view = v
+    S.side = 'b'
+  } else if ('open' in d) { S.view = +d.open ? +d.open : 'base'; S.section = 'schedule' }
+  else if ('step' in d) S.section = d.step
+  else if ('side' in d) S.side = d.side
+  else if ('plan' in d) return plan()
+  else if ('reset' in d) { const p = planOf(S.view); p.inputs = clone(base.inputs); touched(p) }
+  else if ('out' in d) {
+    const p = planOf(S.view)
+    p.inputs.out = t.checked ? [...p.inputs.out, d.out] : p.inputs.out.filter(k => k !== d.out)
+    touched(p)
+  } else if ('save' in d) {
+    S.toast = `New plan from ${planOf(S.view).name}`
+    setTimeout(() => { S.toast = ''; render() }, 1800)
+  }
+  render()
+})
+document.addEventListener('dblclick', e => {
+  const tab = e.target.closest('.tab[data-view]')
+  if (!tab || !/^\d$/.test(tab.dataset.view)) return
+  S.view = +tab.dataset.view
+  S.renaming = +tab.dataset.view
+  render()
+})
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input.rn')) {
+    if (e.key === 'Enter') commitRename(e.target)
+    if (e.key === 'Escape') { S.renaming = null; render() }
+    return
+  }
+  if (e.key === 'Escape') closeMenu()
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('div.tab[data-view]')) { e.preventDefault(); e.target.click() }
+})
+document.addEventListener('focusout', e => { if (e.target.matches('input.rn') && S.renaming != null) commitRename(e.target) })
+window.addEventListener('resize', closeMenu)
+window.addEventListener('scroll', closeMenu, true)
+
+render()
+</script>
+</body>
+</html>

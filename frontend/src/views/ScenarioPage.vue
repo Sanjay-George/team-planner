@@ -3,26 +3,28 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch }
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
-import SelectButton from 'primevue/selectbutton'
 import { useConfirm } from 'primevue/useconfirm'
-import { api, ApiError } from '../api'
+import { api, ApiError, type ScenarioDoc } from '../api'
 import { changeCount } from '../lib/alternative'
 import { usePlan } from '../lib/plans'
-import { planPath, type Mode, type Section } from '../lib/routes'
+import { planPath, type Section, type View } from '../lib/routes'
 import type { Issue } from '../lib/validate'
 import { useAlternative, useScenario, useScenarioList, type ScenarioStore } from '../store'
 import InputsTab from '../components/InputsTab.vue'
 import SaveStatus from '../components/shell/SaveStatus.vue'
+import ScenarioTabs from '../components/shell/ScenarioTabs.vue'
 import StepBar, { type PlanStatus } from '../components/shell/StepBar.vue'
 
-// The Plan step pulls in the chart libraries; load it only when opened.
+// The Schedule step and the Overview pull in the chart code; load them only when opened.
 const PlanSection = defineAsyncComponent(() => import('../components/PlanSection.vue'))
+const ScenarioOverview = defineAsyncComponent(() => import('../components/plan/ScenarioOverview.vue'))
 
 /**
- * One plan in two modes, Base (A alone) and Compare (A and its alternative B), each with an Input and a Plan step.
- * The page owns both plans' runs, so planning carries on while the user moves between the four screens.
+ * One plan: Base (A alone), up to three scenarios, each shown as B against A, and from two scenarios on the Overview of
+ * all of them against Base. Base and each scenario have a Setup and a Schedule step. The page owns every plan's runs, so
+ * planning carries on while the user moves between them.
  */
-const props = defineProps<{ id: string; mode: Mode; section: Section }>()
+const props = defineProps<{ id: string; view: View; section: Section }>()
 const store = useScenario()
 const alt = useAlternative()
 const route = useRoute()
@@ -31,17 +33,37 @@ const confirmDialog = useConfirm()
 const nameInput = ref<HTMLInputElement>()
 const loadError = ref('')
 
-const compare = computed(() => props.mode === 'compare')
+/** The open scenario's number; null on Base and the Overview. */
+const slot = computed(() => (typeof props.view === 'number' ? props.view : null))
+const compare = computed(() => slot.value !== null)
+const overview = computed(() => props.view === 'overview')
+
+/** The plan's scenarios by number, as last read from the server, which first brings each in line with the plan. */
+const alts = ref<ScenarioDoc[]>([])
+const altsLoaded = ref(false)
+const altOf = (n: number) => alts.value.find(a => a.slot === n)
+/** The scenarios with the open one as it is being edited. */
+const scenarios = computed(() => alts.value.map(a => (compare.value && alt.doc?.id === a.id ? alt.doc : a)))
+const tabs = computed(() => scenarios.value.map(a => ({ slot: a.slot!, name: a.name })))
+
 const planA = usePlan(() => store.doc?.id)
-const planB = usePlan(() => alt.doc?.id)
+/** Each scenario's runs, by number. */
+const scenarioPlans: Record<number, ReturnType<typeof usePlan>> = {
+  1: usePlan(() => altOf(1)?.id),
+  2: usePlan(() => altOf(2)?.id),
+  3: usePlan(() => altOf(3)?.id),
+}
+const planB = computed(() => (slot.value ? scenarioPlans[slot.value] : null))
 
 watch(() => props.id, async id => {
   loadError.value = ''
   alt.clear()
-  void planB.refresh()
+  alts.value = []
+  altsLoaded.value = false
   try {
     await store.load(id)
     void planA.refresh()
+    await loadAlternatives()
     if (route.query.new) nextTick(() => nameInput.value?.select())
   } catch (e) {
     loadError.value = e instanceof ApiError && e.status === 404 ? 'This plan no longer exists.' : (e as Error).message
@@ -51,34 +73,69 @@ watch(() => props.id, async id => {
 const ready = computed(() => store.doc?.id === props.id)
 const nameError = computed(() => store.issues.find(i => i.table === 'scenario' && i.col === 'name')?.message)
 
-// ---- Compare: B is loaded fresh on every entry, since the server keeps its projects and tasks in line with A ----
+/** Re-reads the scenarios and their latest runs. */
+async function loadAlternatives() {
+  alts.value = await api.listAlternatives(props.id)
+  altsLoaded.value = true
+  await Promise.all(Object.values(scenarioPlans).map(p => p.refresh()))
+}
+
+// ---- Opening a scenario or the Overview: read fresh, since the server keeps scenarios in line with the plan ----
 
 const altLoading = ref(false)
 const altError = ref('')
+let opening = 0
 
-async function loadAlternative() {
+async function openScenario(n: number) {
+  const mine = ++opening
   altLoading.value = true
   altError.value = ''
   try {
     await Promise.all([store.flush(), alt.flush()])
-    alt.set((await api.getAlternative(props.id)) ?? (await api.createAlternative(props.id)))
-    await planB.refresh()
+    const docs = await api.listAlternatives(props.id)
+    if (mine !== opening) return
+    alts.value = docs
+    const doc = altOf(n)
+    if (!doc) {
+      alt.clear()
+      await router.replace(planPath(props.id, 'base', props.section))
+      return
+    }
+    alt.set(doc)
+    await scenarioPlans[n].refresh()
   } catch (e) {
     alt.clear()
     altError.value = (e as Error).message
   } finally {
-    altLoading.value = false
+    if (mine === opening) altLoading.value = false
   }
 }
 
-watch(() => ready.value && compare.value, on => {
-  if (on) void loadAlternative()
-  else void alt.flush()
+async function openOverview() {
+  const mine = ++opening
+  await Promise.all([store.flush(), alt.flush()])
+  try {
+    await loadAlternatives()
+    void planA.recheck()
+  } catch (e) {
+    altError.value = (e as Error).message
+  }
+  if (mine === opening && alts.value.length < 2) await router.replace(planPath(props.id, 'base', lastSection.value))
+}
+
+watch(() => (ready.value && altsLoaded.value ? props.view : null), v => {
+  if (v === null) return
+  if (typeof v === 'number') void openScenario(v)
+  else {
+    opening++
+    void alt.flush()
+    if (v === 'overview') void openOverview()
+  }
 }, { immediate: true })
 
 const changes = computed(() => (store.doc && alt.doc ? changeCount(store.doc, alt.doc) : 0))
 
-/** Which side Compare · Input shows: B to edit, or A read-only. Holding Alt alone peeks at A. */
+/** Which side a scenario's Setup shows: B to edit, or A read-only. Holding Alt alone peeks at A. */
 const side = ref<'a' | 'b'>('b')
 const peek = ref(false)
 const shown = computed(() => (peek.value ? 'a' : side.value))
@@ -97,62 +154,134 @@ const endPeek = () => (peek.value = false)
 function resetB() {
   confirmDialog.require({
     header: 'Reset B?',
-    message: "B's teams and their work go back to A's.",
+    message: "B's teams, their work and its dates go back to A's.",
     acceptProps: { label: 'Reset', severity: 'danger' },
     rejectProps: { label: 'Cancel', severity: 'secondary', outlined: true },
     accept: async () => {
-      alt.set(await api.createAlternative(props.id))
-      await planB.refresh()
+      const doc = alt.doc
+      if (!doc) return
+      try {
+        await alt.flush()
+        const fresh = await api.resetAlternative(props.id, doc.id)
+        alts.value = alts.value.map(a => (a.id === fresh.id ? fresh : a))
+        alt.set(fresh)
+        await planB.value?.recheck()
+      } catch (e) {
+        planError.value = `Couldn't reset B: ${(e as Error).message}`
+      }
     },
   })
 }
 
-/** B becomes a plan of its own, the base for the next round; this plan and its B stay as they are. */
+/** The open scenario becomes a plan of its own, the base for the next round; this plan and its scenarios stay. */
 const copying = ref(false)
-async function saveBAsPlan() {
+async function saveAsPlan() {
   planError.value = ''
+  const doc = alt.doc
+  if (!doc) return
   if (!(await store.flush()) || !(await alt.flush())) {
     planError.value = 'Fix the problems first.'
     return
   }
   copying.value = true
   try {
-    const id = await useScenarioList().copyAlternative(props.id)
+    const id = await useScenarioList().copyAlternative(props.id, doc.id)
     const planned = (await api.listRuns(id)).some(r => r.status === 'DONE')
     await router.push({ path: planPath(id, 'base', planned ? 'plan' : 'input'), query: { new: '1' } })
   } catch (e) {
-    planError.value = `Couldn't save B as a new plan: ${(e as Error).message}`
+    planError.value = `Couldn't save ${doc.name} as a new plan: ${(e as Error).message}`
   } finally {
     copying.value = false
   }
 }
 
-// ---- Mode and step ----
+// ---- Tabs: switching, adding, duplicating, renaming and deleting scenarios ----
 
-const modeOptions = [{ value: 'base', label: 'Base' }, { value: 'compare', label: 'Compare' }]
-const mode = computed<Mode>({
-  get: () => props.mode,
-  set: m => void router.push(planPath(props.id, m, props.section)),
-})
-const go = (section: Section) => router.push(planPath(props.id, props.mode, section))
+/** The step to show when coming back from the Overview, which has none. */
+const lastSection = ref<Section>(props.section)
+watch(() => [props.view, props.section] as const, ([v, s]) => { if (v !== 'overview') lastSection.value = s })
 
-/** What the save status and undo act on: B in Compare, A in Base. */
+const selectView = (v: View) => router.push(planPath(props.id, v, lastSection.value))
+const go = (section: Section) => router.push(planPath(props.id, props.view, section))
+
+const tabBusy = ref(false)
+/** A new scenario: a copy of the plan, or a duplicate of scenario {@code from} with its plan when that is up to date. */
+async function addScenario(from?: number) {
+  if (tabBusy.value) return
+  tabBusy.value = true
+  planError.value = ''
+  try {
+    await Promise.all([store.flush(), alt.flush()])
+    const doc = await api.createAlternative(props.id, from ? altOf(from)?.id : undefined)
+    alts.value = [...alts.value, doc].sort((x, y) => x.slot! - y.slot!)
+    const p = scenarioPlans[doc.slot!]
+    await p.refresh()
+    await router.push(planPath(props.id, doc.slot!, p.run.value ? 'plan' : 'input'))
+  } catch (e) {
+    planError.value = `Couldn't add a scenario: ${(e as Error).message}`
+  } finally {
+    tabBusy.value = false
+  }
+}
+
+async function renameScenario(n: number, name: string) {
+  if (alt.doc?.slot === n) {
+    alt.doc.name = name
+    return
+  }
+  const doc = altOf(n)
+  if (!doc) return
+  try {
+    const saved = await api.saveScenario({ ...doc, name })
+    alts.value = alts.value.map(a => (a.id === saved.id ? saved : a))
+  } catch (e) {
+    planError.value = `Couldn't rename ${doc.name}: ${(e as Error).message}`
+  }
+}
+
+function removeScenario(n: number) {
+  const doc = scenarios.value.find(a => a.slot === n)
+  if (!doc) return
+  confirmDialog.require({
+    header: 'Delete scenario',
+    message: `Delete "${doc.name}"? This can't be undone.`,
+    icon: 'pi pi-exclamation-triangle',
+    rejectProps: { label: 'Cancel', severity: 'secondary', outlined: true },
+    acceptProps: { label: 'Delete', severity: 'danger' },
+    accept: async () => {
+      scenarioPlans[n].stop()
+      if (alt.doc?.id === doc.id) alt.clear()
+      try {
+        await api.deleteScenario(doc.id)
+      } catch (e) {
+        planError.value = `Couldn't delete ${doc.name}: ${(e as Error).message}`
+        return
+      }
+      alts.value = alts.value.filter(a => a.id !== doc.id)
+      void scenarioPlans[n].refresh()
+      if (props.view === n || (overview.value && alts.value.length < 2)) await router.replace(planPath(props.id, 'base', lastSection.value))
+    },
+  })
+}
+
+/** What the save status and undo act on: the open scenario in its tab, the plan anywhere else. */
 const active = computed<ScenarioStore>(() => (compare.value && alt.doc ? alt : store))
 
 // ---- Planning ----
 
 /** From the click until the server reports the run solving, so the button can't be pressed twice. */
 const starting = ref(false)
-const solving = computed(() => starting.value || planA.solving.value || planB.solving.value)
-watch(() => planA.solving.value || planB.solving.value, on => { if (on) starting.value = false })
-const elapsed = computed(() => Math.max(0, ...[planA, planB].filter(p => p.solving.value).map(p => p.elapsed.value)))
+const solving = computed(() => starting.value || planA.solving.value || !!planB.value?.solving.value)
+watch(() => planA.solving.value || !!planB.value?.solving.value, on => { if (on) starting.value = false })
+const elapsed = computed(() => Math.max(0, ...[planA, planB.value].filter(p => p?.solving.value).map(p => p!.elapsed.value)))
 const planError = ref('')
-const error = computed(() => planError.value || planA.error.value || planB.error.value)
+const error = computed(() => planError.value || planA.error.value || planB.value?.error.value || '')
 
-const upToDate = (p: typeof planA) => p.run.value?.run.status === 'DONE' && !p.run.value.run.stale
+type Plan = ReturnType<typeof usePlan>
+const upToDate = (p: Plan) => p.run.value?.run.status === 'DONE' && !p.run.value.run.stale
 
 /**
- * Plans A (and B in Compare), skipping a side that is already up to date unless both are. Moves to the Plan step
+ * Plans A (and B in a scenario), skipping a side that is already up to date unless both are. Moves to the Schedule step
  * straight away, so the plan can be watched while it improves.
  */
 async function plan() {
@@ -169,13 +298,14 @@ async function plan() {
     if (compare.value && okA) void go('input')
     return
   }
-  const sides = compare.value ? [planA, planB] : [planA]
+  const b = planB.value
+  const sides = b ? [planA, b] : [planA]
   await Promise.all(sides.map(p => p.recheck()))
   const todo = sides.every(upToDate) ? sides : sides.filter(p => !upToDate(p))
   const warm = planA.doneRunId.value
   if (props.section === 'input') void go('plan')
   try {
-    await Promise.all(todo.map(p => p.solve(p === planB ? warm ?? planB.doneRunId.value : warm)))
+    await Promise.all(todo.map(p => p.solve(p === b ? warm ?? b.doneRunId.value : warm)))
   } finally {
     starting.value = false
   }
@@ -183,39 +313,44 @@ async function plan() {
 
 function stop() {
   planA.stop()
-  planB.stop()
+  planB.value?.stop()
 }
 
 // The server marks a plan out of date once its inputs are saved after it started.
 watch(() => [store.doc?.id, store.doc?.version] as const, ([id, v], [oldId, oldV]) => {
-  if (id && id === oldId && v !== oldV) { void planA.recheck(); void planB.recheck() }
+  if (id && id === oldId && v !== oldV) {
+    void planA.recheck()
+    Object.values(scenarioPlans).forEach(p => void p.recheck())
+  }
 })
 watch(() => [alt.doc?.id, alt.doc?.version] as const, ([id, v], [oldId, oldV]) => {
-  if (id && id === oldId && v !== oldV) void planB.recheck()
+  const n = alt.doc?.slot
+  if (id && id === oldId && v !== oldV && n) void scenarioPlans[n].recheck()
 })
 
-function sideStatus(p: typeof planA, s: ScenarioStore): PlanStatus {
+function runStatus(p: Plan, dirty: boolean): PlanStatus {
   const r = p.run.value
   if (!r) return 'none'
   if (r.run.status === 'SOLVING') return 'solving'
   if (r.run.status === 'FAILED' || r.error) return 'failed'
-  return r.run.stale || s.dirty ? 'stale' : 'ok'
+  return r.run.stale || dirty ? 'stale' : 'ok'
 }
 
 const STALE = 'Setup changed after this schedule was made'
 const status = computed<{ status: PlanStatus; text: string }>(() => {
-  const a = sideStatus(planA, store)
-  if (!compare.value) {
+  const a = runStatus(planA, store.dirty)
+  const pb = planB.value
+  if (!pb) {
     return {
       status: a,
       text: { none: '', ok: 'Up to date', stale: STALE, solving: 'Planning…', failed: `Planning failed: ${planA.run.value?.error ?? ''}` }[a],
     }
   }
-  const b = sideStatus(planB, alt)
+  const b = runStatus(pb, alt.dirty)
   const both = [a, b]
   if (both.includes('solving')) return { status: 'solving', text: 'Planning…' }
   if (both.includes('failed')) {
-    const err = (a === 'failed' ? planA : planB).run.value?.error ?? ''
+    const err = (a === 'failed' ? planA : pb).run.value?.error ?? ''
     return { status: 'failed', text: `${a === 'failed' ? 'A' : 'B'}: planning failed. ${err}` }
   }
   if (a === 'none' && b === 'none') return { status: 'none', text: '' }
@@ -223,6 +358,13 @@ const status = computed<{ status: PlanStatus; text: string }>(() => {
   const why = (side: string, st: PlanStatus) => (st === 'none' ? `${side}: not planned yet` : st === 'stale' ? `${side}: ${STALE.toLowerCase()}` : '')
   return { status: 'stale', text: [why('A', a), why('B', b)].filter(Boolean).join(' · ') }
 })
+
+/** Base and every scenario with their latest runs, for the Overview. */
+const overviewPlans = computed(() => (store.doc ? {
+  base: { slot: 0, doc: store.doc, run: planA.run.value, status: runStatus(planA, store.dirty) },
+  scenarios: scenarios.value.map(d => ({ slot: d.slot!, doc: d, run: scenarioPlans[d.slot!].run.value, status: runStatus(scenarioPlans[d.slot!], false) })),
+} : null))
+const openFromOverview = (n: number) => router.push(planPath(props.id, n || 'base', 'plan'))
 
 // ---- Input problems ----
 
@@ -285,22 +427,17 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
     <p>{{ loadError }}</p>
     <router-link to="/">Back to the start page</router-link>
   </div>
-  <div v-else-if="ready && store.doc" class="scenario">
+  <div v-else-if="ready && store.doc" class="scenario" :class="slot ? `slot-${slot}` : undefined">
     <header class="title-row">
       <input ref="nameInput" v-model="store.doc.name" class="title" :class="{ invalid: nameError }"
              :style="{ width: `${Math.min(40, Math.max(12, store.doc.name.length + 2))}ch` }"
              :title="nameError" aria-label="Plan name" placeholder="Plan name" />
-      <SelectButton v-model="mode" :options="modeOptions" option-value="value" option-label="label" :allow-empty="false"
-                    size="small" aria-label="Mode">
-        <template #option="{ option }">
-          {{ option.label }}
-          <template v-if="option.value === 'compare'"><span class="ab ab-a">A</span><span class="ab ab-b">B</span></template>
-        </template>
-      </SelectButton>
+      <ScenarioTabs :view="view" :scenarios="tabs" :busy="tabBusy" @select="selectView" @add="addScenario()"
+                    @rename="renameScenario" @duplicate="addScenario" @remove="removeScenario" />
       <span class="spacer" />
-      <Button v-if="compare" v-tooltip.bottom="'Start a new plan from B. This plan and its B stay as they are.'"
-              label="Save B as new plan" icon="pi pi-clone" severity="secondary" outlined size="small" :loading="copying"
-              :disabled="!alt.doc || altLoading || solving || !changes" @click="saveBAsPlan" />
+      <Button v-if="compare" v-tooltip.bottom="`Start a new plan from ${alt.doc?.name ?? 'this scenario'}. This plan and its scenarios stay as they are.`"
+              label="Save as new plan" icon="pi pi-clone" severity="secondary" outlined size="small" :loading="copying"
+              :disabled="!alt.doc || altLoading || solving || !changes" @click="saveAsPlan" />
       <SaveStatus :store="active" />
       <Button v-tooltip.bottom="'Undo (Ctrl/⌘+Z)'" icon="pi pi-undo" text severity="secondary" aria-label="Undo"
               :disabled="!active.canUndo" @click="active.undo()" />
@@ -308,13 +445,19 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
               :disabled="!active.canRedo" @click="active.redo()" />
     </header>
 
-    <StepBar :section="section" :compare="compare" :solving="solving" :elapsed="elapsed"
-             :status="status.status" :status-text="status.text" :loading="planA.loading.value || (compare && planB.loading.value)" :issues="active.issues" :server-errors="active.serverErrors"
+    <StepBar v-if="!overview" :section="section" :compare="compare" :solving="solving" :elapsed="elapsed"
+             :status="status.status" :status-text="status.text" :loading="planA.loading.value || !!planB?.loading.value"
+             :issues="active.issues" :server-errors="active.serverErrors"
              @select="go" @plan="plan" @stop="stop" @issue="showIssue" />
 
     <Message v-if="error" severity="error" class="page-error">{{ error }}</Message>
 
-    <template v-if="!compare">
+    <template v-if="overview">
+      <Message v-if="altError" severity="error">{{ altError }}</Message>
+      <ScenarioOverview v-if="overviewPlans && alts.length >= 2" v-bind="overviewPlans" class="overview" @open="openFromOverview" />
+    </template>
+
+    <template v-else-if="!compare">
       <InputsTab v-if="section === 'input'" ref="inputs" />
       <PlanSection v-else :key="`plan-${id}`" :doc="store.doc" :run="planA.run.value" :loading="planA.loading.value" :solving="solving" />
     </template>
@@ -330,7 +473,7 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
               <span class="ab ab-a">A</span> Base <i class="pi pi-lock" />
             </button>
             <button type="button" class="b" :class="{ on: shown === 'b' }" :aria-pressed="shown === 'b'" @click="side = 'b'">
-              <span class="ab ab-b">B</span> Alternative
+              <span class="ab ab-b">B</span> <span class="b-name">{{ alt.doc.name }}</span>
               <span v-if="changes" v-tooltip.bottom="`${changes} ${changes === 1 ? 'change' : 'changes'} from A`" class="count">{{ changes }}</span>
             </button>
           </div>
@@ -342,8 +485,8 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
           <InputsTab v-show="shown === 'a'" :key="`a-${id}`" mode="a-view" />
         </div>
       </template>
-      <PlanSection v-else :key="`compare-${id}`" :doc="store.doc" :run="planA.run.value" :doc-b="alt.doc"
-                   :run-b="planB.run.value" compare :loading="planA.loading.value || planB.loading.value" :solving="solving" />
+      <PlanSection v-else :key="`compare-${id}-${slot}`" :doc="store.doc" :run="planA.run.value" :doc-b="alt.doc"
+                   :run-b="planB?.run.value ?? null" compare :loading="planA.loading.value || !!planB?.loading.value" :solving="solving" />
     </template>
   </div>
   <p v-else class="page-message muted">Loading…</p>
@@ -351,6 +494,8 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
 
 <style scoped>
 .title-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+/* With three scenarios the row is full: the plan name gives way, never the tabs or buttons. */
+.title-row > :not(.title, .spacer) { flex: none; }
 .title {
   font: inherit;
   font-size: 1.25rem;
@@ -363,6 +508,9 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
   padding: 2px 6px;
   margin-left: -7px;
   max-width: 40vw;
+  min-width: 10ch;
+  flex: 0 1 auto;
+  text-overflow: ellipsis;
 }
 .title:hover { border-color: var(--p-content-border-color); }
 .title:focus { outline: none; border-color: var(--p-primary-color); background: var(--p-content-background); }
@@ -397,6 +545,8 @@ onBeforeRouteUpdate((to, from) => (to.params.id !== from.params.id ? canLeave() 
 .ab-seg button.a.on { background: var(--side-a-soft); }
 .ab-seg button.b.on { background: var(--side-b-soft); }
 .ab-seg .pi-lock { font-size: 0.75rem; }
+.b-name { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overview { margin-top: 14px; }
 .count {
   display: inline-grid;
   place-items: center;

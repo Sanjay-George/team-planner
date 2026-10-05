@@ -4,12 +4,10 @@ import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import type { ScenarioSummary } from '../api'
 import { formatDate } from '../lib/format'
-import ChangeTag from '../components/plan/ChangeTag.vue'
-import { dayChange } from '../components/plan/summary'
 import { DAY_MS, utc } from '../components/plan/insights'
 import { useScenarioList } from '../store'
 
-/** Every plan as a card with its latest result: finish date, deadlines, freshness and B's change. */
+/** Every plan as a card with its latest result: finish date, deadlines and freshness. */
 const list = useScenarioList()
 const router = useRouter()
 const busy = ref(false)
@@ -119,10 +117,6 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
         <div class="foot">
           <span>{{ plural(s.projectCount, 'project') }} · {{ plural(s.taskCount, 'task') }} · {{ plural(s.teamCount, 'team') }}</span>
-          <span class="spacer" />
-          <span class="ab ab-b">B</span>
-          <ChangeTag v-if="s.latest?.endDate && s.alternativeEndDate" :days="dayChange(s.latest.endDate, s.alternativeEndDate)" />
-          <span v-else class="muted">not planned</span>
         </div>
       </router-link>
 

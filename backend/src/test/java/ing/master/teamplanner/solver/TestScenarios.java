@@ -65,7 +65,7 @@ final class TestScenarios {
 
     ScenarioDoc doc() {
         return new ScenarioDoc(UUID.randomUUID(), "test", MONDAY, parallelPct, null, 0, null, groups, projects,
-                tasks, holidays);
+                tasks, holidays, null);
     }
 
     int index(UUID taskId) {

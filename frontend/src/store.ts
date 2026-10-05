@@ -26,9 +26,9 @@ export const useScenarioList = defineStore('scenarioList', () => {
     return doc.id
   }
 
-  /** A new plan from a plan's B, for the next round of planning. */
-  async function copyAlternative(id: string) {
-    const doc = await api.copyAlternative(id)
+  /** A new plan from one of a plan's scenarios, for the next round of planning. */
+  async function copyAlternative(id: string, altId: string) {
+    const doc = await api.copyAlternative(id, altId)
     await refresh()
     return doc.id
   }
@@ -241,7 +241,10 @@ function scenarioStore() {
 
 /** The open scenario. */
 export const useScenario = defineStore('scenario', scenarioStore)
-/** The open plan's scenario (an alternative): a separate copy, saved the same way. Only its teams and their work can change. */
+/**
+ * The scenario open in its tab (an alternative of the plan): a separate copy, saved the same way. Its projects and tasks
+ * follow the plan; its teams, their work and its dates are its own.
+ */
 export const useAlternative = defineStore('alternative', scenarioStore)
 
 export type ScenarioStore = ReturnType<typeof useScenario> | ReturnType<typeof useAlternative>

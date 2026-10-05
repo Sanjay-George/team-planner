@@ -21,6 +21,7 @@ flowchart LR
 | **M2: UI/UX + simple planning** | In progress | Steps 3–4 and the gate (plan a real portfolio) |
 | **M2.1: review fixes** | Pending | 4 open items (#3, #4, #5, #7); planned after the M2 gate |
 | **M2.2: what-if rework** | Done | Done before M2.1, at the user's request |
+| **M2.4: multiple scenarios** | Built, in review | Up to three scenarios per plan as tabs, each against Base, and an Overview from two on (2026-10-04). Mockup: `docs/design/scenarios-mockup.html` |
 | **M2.3: UI redesign** | Built, in review | All seven steps built on 2026-10-03, with a shadcn-style theme on PrimeVue in the brand palette (navy primary, orange accent, slate greys; all from `tokens.ts`). The user checks it in the browser. Spec: `docs/UI-REDESIGN.md` |
 | **M3: prod + sharing** | Later | Prod image, SSO, dated team sizes, parked items |
 
@@ -28,7 +29,7 @@ flowchart LR
 
 **Resume in a new session**
 - **Start** — `docker compose --profile dev up`, then open http://localhost:55173 (API on :58080).
-- **Tests** — `docker compose run --rm --no-deps -T backend-dev mvn -B -DbuildDir=target-test test` (32 tests).
+- **Tests** — `docker compose run --rm --no-deps -T backend-dev mvn -B -DbuildDir=target-test test` (33 tests).
 - **Frontend checks** — `docker compose exec frontend-dev sh -c 'npx vue-tsc --noEmit && npx vite build --outDir /tmp/dist-check'`.
 - **Read** this file, then `README.md`. Code entry points:
   - `backend/.../solver/ScheduleSimulator.java` (staffing rule), `PlanScoreCalculator.java` (score)
@@ -58,17 +59,20 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    MODE{{Base or Compare}} --> IN[1 · Input<br/>settings, teams, projects, tasks]
+    MODE{{Base · Scenario 1–3 · Overview}} --> IN[1 · Input<br/>settings, teams, projects, tasks]
     IN --> BTN[Plan / Stop]
     BTN --> PLAN[2 · Plan<br/>cards, timeline, tables]
-    MODE -. Compare adds .-> AB[A/B switch, B edits,<br/>paired lanes, A → B values]
+    MODE -. a scenario adds .-> AB[A/B switch, B edits,<br/>paired lanes, A → B values]
+    MODE -. Overview .-> OV[every scenario against Base:<br/>table, project finish, team load]
 ```
 
-- **Shell** — a title row (name, Base / Compare, save status, undo, redo) and a step bar: `1 Input` with a red problems badge, the Plan / Stop button on the seam, `2 Plan` with one status icon (up to date, out of date, planning, failed). Routes `/scenarios/:id[/compare][/plan]`; `/timeline` and `/scenario` redirect.
+- **Shell** — a title row (name, tabs Base · scenarios · + · Overview, save status, undo, redo) and a step bar: `1 Input` with a red problems badge, the Plan / Stop button on the seam, `2 Plan` with one status icon (up to date, out of date, planning, failed). Routes `/scenarios/:id[/1|2|3][/plan]` and `/scenarios/:id/overview`; `/timeline`, `/scenario` and `/compare[/plan]` (now scenario 1) redirect.
 - **Input** — a settings line, then Teams beside Projects and Tasks full width, in one spreadsheet grid (`DataGrid.vue`): keyboard navigation, range selection, fill-down, TSV copy/paste, drag to reorder or move tasks between projects, a searchable "waits for" picker that can't create loops, inline validation, autosave 800 ms after the last edit, 100-step undo/redo. Help, search, collapse and shortcuts sit behind icons.
 - **Plan** — four summary cards, one custom SVG timeline (by project: a lane only for each team with work, task bands, hatched waits; by team: load stacked by task; team-load footer, Projects only, search behind an icon, zoom presets, click a task to trace its dependency chain; no arrows), and Projects and Deadlines tables.
-- **Compare** — one hidden copy per plan (B, an "alternative" in code) with its own autosave and undo. B keeps its own teams, their work on each task, project priority, deadline and not-before, and task deadlines; the rest is re-synced from A on every read, save and solve. Input switches between B (changed cells orange, A's value crossed out) and read-only A (hold Alt to peek). Plan shows A and B in the same cards, tables and one timeline: each team lane splits into A above B, or B over A's outline. **Save B as new plan** (title row, Compare) copies B into a plan of its own, with B's latest plan when that is up to date, so B becomes the base of the next round; the original and its B stay.
-- **Home** — a card per plan: status, a mini timeline, finish date, deadlines met and B's change.
+- **Scenarios** — up to three hidden copies per plan ("alternatives" in code), numbered 1–3: the number picks the colour (orange, teal, berry; `--plan-1..3`, set as `--side-b` by `.slot-N`) and is reused only after a delete. Names default to "Scenario N"; the tab menu renames, duplicates (inputs, plus the latest plan when up to date) and deletes. Only the open scenario is edited (`useAlternative`); switching tabs flushes it and re-reads all scenarios. Each scenario is compared with A (Base) only, as B; there is no plan-all.
+- **Compare (a scenario's tab)** — B has its own autosave and undo. B keeps its own teams, their work on each task, project priority, deadline and not-before, and task deadlines; the rest is re-synced from A on every read, save and solve. Input switches between B (changed cells orange, A's value crossed out) and read-only A (hold Alt to peek). Plan shows A and B in the same cards, tables and one timeline: each team lane splits into A above B, or B over A's outline. **Save as new plan** (title row, in a scenario) copies B into a plan of its own, with B's latest plan when that is up to date, so B becomes the base of the next round; the original and its B stay.
+- **Overview** — from two scenarios on: a comparison table (everything done with the change vs Base, deadlines met with the missed ones, changes in words), project finish dots per plan, and team load (busy %, a load curve, size changes). Out-of-date or unplanned scenarios are greyed; "Best" (fewest missed deadlines, then earliest finish) needs two up-to-date ones.
+- **Home** — a card per plan: status, a mini timeline, finish date and deadlines met. No scenario info.
 - **Names** — UI *plan* = code/API `scenario`; UI *B* or *alternative* = code/API `alternative` (`what_if_of` in the database).
 - **Real data so far** — "master.ing scaled up" (15 tasks, 2 teams): the plan reads as staffable (1 → 2 people per task, almost no pauses; Backend 93% busy, Frontend 65%). Too small to count as the M2 gate.
 
@@ -157,9 +161,9 @@ erDiagram
     task ||--o{ task_dependency : "depends on"
     scenario ||--o{ solve_run : runs
     scenario |o--o{ scenario : "copied from"
-    scenario |o--o| scenario : "alternative of"
+    scenario |o--o{ scenario : "alternatives of (up to 3)"
 
-    scenario { uuid id PK; date start_date; smallint parallel_pct; jsonb holidays; uuid parent_id FK; uuid what_if_of FK; int version }
+    scenario { uuid id PK; date start_date; smallint parallel_pct; jsonb holidays; uuid parent_id FK; uuid what_if_of FK; smallint slot; int version }
     resource_group { uuid id PK; uuid key; numeric capacity_fte }
     project { uuid id PK; uuid key; smallint priority; date deadline; date earliest_start }
     task { uuid id PK; uuid key; date deadline; smallint parallel_pct; int sort_index }
@@ -174,7 +178,7 @@ erDiagram
 - **`key`** — copied on copy and alternative, so plans and inputs are matched across scenarios.
 - **Validation on save** (`ScenarioValidator`, mirrored in `lib/validate.ts`) — dependencies form a DAG within the scenario (400 with the cycle); person-days ≥ 0 with at most 2 decimals; team size and max people whole, max people between 1 and the team size; priority 1..5; parallel share 0..100.
 - **Saving rewrites the children** — a whole-document PUT deletes and re-inserts groups, projects and tasks with the client's ids, so ids stay stable. Revisit when a table first references `task` or `project` (it would be wiped by `ON DELETE CASCADE`).
-- **Alternatives** — `what_if_of` (name kept from the first version) is unique and `ON DELETE CASCADE`; alternatives are hidden from the scenario list.
+- **Alternatives** — `what_if_of` (name kept from the first version) is `ON DELETE CASCADE`; `slot` (1–3) is unique per plan (`V8__scenarios.sql`); alternatives are hidden from the scenario list.
 - **Stale runs** — flagged in the API when `scenario.updated_at > run.started_at`.
 - **Startup recovery** — runs left in `SOLVING` after a restart are marked `FAILED`.
 
@@ -190,8 +194,9 @@ erDiagram
 | POST | `/scenarios/{id}/clone` | Copy with new ids, same keys, `parent_id` set ("Make a copy" in the sidebar) |
 | POST | `/scenarios/{id}/solve` | Body: optional `warmStartRunId` (a run of this scenario or its original) → run id |
 | GET | `/scenarios/{id}/runs` | Run history, newest first (up to 50) |
-| GET / POST | `/scenarios/{id}/alternative` | The alternative, in line with the scenario (404 when none) / create it as a fresh copy, replacing the old one |
-| POST | `/scenarios/{id}/alternative/copy` | A new plan from the alternative (parent: the scenario), with the alternative's latest plan copied when it is up to date |
+| GET / POST | `/scenarios/{id}/alternatives` | The alternatives by number, each in line with the plan / create one with the lowest free number: a copy of the plan, or of alternative `from` with its up-to-date plan (409 at three) |
+| POST | `/scenarios/{id}/alternatives/{altId}/reset` | The alternative with the plan's teams, work and dates again (same id, name and number) |
+| POST | `/scenarios/{id}/alternatives/{altId}/copy` | A new plan from the alternative (parent: the plan), with its latest plan copied when it is up to date |
 | GET / DELETE | `/runs/{id}` | Status, best plan so far, result / stop solving |
 
 - **Plan results** — per task: start/end and segments `{groupId, from, to, people}`; per team: load segments `{from, to, people}`. Runs saved before this rename store `fte`; the DTOs read it via `@JsonAlias`.

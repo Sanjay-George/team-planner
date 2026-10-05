@@ -88,3 +88,44 @@ export function changeCount(plan: ScenarioDoc, alt: ScenarioDoc): number {
   }
   return n
 }
+
+/**
+ * What a scenario changes, in short lines: each team resized, added, renamed or removed, and each project left out by
+ * name; changes to tasks, project dates and priorities as counts.
+ */
+export function changeList(plan: ScenarioDoc, alt: ScenarioDoc): string[] {
+  const base = baseline(plan)
+  const lines: string[] = []
+  const altKeys = new Set(alt.groups.map(g => g.key))
+  for (const g of alt.groups) {
+    const o = base.groups.get(g.key)
+    if (!o) lines.push(`${g.name} added (${g.capacity})`)
+    else if (o.capacity !== g.capacity) lines.push(`${g.name} ${o.capacity} → ${g.capacity}`)
+    else if (o.name !== g.name) lines.push(`${o.name} renamed ${g.name}`)
+  }
+  for (const g of plan.groups) if (!altKeys.has(g.key)) lines.push(`${g.name} removed`)
+  for (const p of alt.projects) if (p.excluded) lines.push(`${p.name} left out`)
+
+  const outProjects = new Set(alt.projects.filter(p => p.excluded).map(p => p.id))
+  const tasksOut = alt.tasks.filter(t => t.excluded && !outProjects.has(t.projectId)).length
+  const projectsChanged = alt.projects.filter(p => {
+    const o = base.projects.get(p.key)
+    return o && PROJECT_FIELDS.some(f => (o[f] ?? null) !== (p[f] ?? null))
+  }).length
+  const tasksChanged = alt.tasks.filter(t => {
+    const o = base.tasks.get(t.key)
+    if (!o) return false
+    if ((o.deadline ?? null) !== (t.deadline ?? null)) return true
+    return alt.groups.some(g => {
+      if (!base.groups.has(g.key)) return false // counted with the team
+      const d = t.demands.find(x => x.groupId === g.id)
+      const od = demandIn(base, t.key, g.key)
+      return !d !== !od || (!!d && !!od && (d.effort !== od.effort || d.people !== od.people))
+    })
+  }).length
+  const n = (k: number, word: string) => `${k} ${word}${k === 1 ? '' : 's'}`
+  if (tasksOut) lines.push(`${n(tasksOut, 'task')} left out`)
+  if (tasksChanged) lines.push(`${n(tasksChanged, 'task')} changed`)
+  if (projectsChanged) lines.push(`${n(projectsChanged, 'project')}: priority or dates`)
+  return lines
+}

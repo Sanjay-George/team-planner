@@ -69,7 +69,7 @@ public class ScenarioService {
                 .getResultList()) {
             newestStatus.put((UUID) row[0], (String) row[1]);
         }
-        // Only the latest finished run of each plan (and alternative) is read, not every run's result.
+        // Only the latest finished run of each plan is read, not every run's result.
         Map<UUID, Object[]> lastDone = new HashMap<>();
         for (Object[] row : em.createQuery("select r.scenarioId, r.startedAt, r.result from SolveRun r where r.status = ?1 "
                 + "and r.startedAt = (select max(o.startedAt) from SolveRun o where o.scenarioId = r.scenarioId "
@@ -80,10 +80,6 @@ public class ScenarioService {
         for (Project p : Project.<Project>listAll()) {
             colors.computeIfAbsent(p.scenarioId, k -> new HashMap<>()).put(p.key, p.color);
         }
-        Map<UUID, UUID> alternativeOf = new HashMap<>();
-        for (Scenario alt : Scenario.<Scenario>list("whatIfOf is not null")) {
-            alternativeOf.put(alt.whatIfOf, alt.id);
-        }
 
         List<Scenario> scenarios = Scenario.list("whatIfOf is null order by updatedAt desc");
         return scenarios.stream().map(s -> {
@@ -91,11 +87,9 @@ public class ScenarioService {
             LatestRun latest = done == null ? null : latestRun(newestStatus.get(s.id),
                     s.updatedAt != null && s.updatedAt.isAfter((Instant) done[1]), readResult((String) done[2]),
                     colors.getOrDefault(s.id, Map.of()));
-            Object[] altDone = alternativeOf.containsKey(s.id) ? lastDone.get(alternativeOf.get(s.id)) : null;
-            LocalDate altEnd = altDone == null ? null : readResult((String) altDone[2]).endDate();
             return new ScenarioSummary(s.id, s.name, s.startDate, s.parentId, s.updatedAt,
                     projectCounts.getOrDefault(s.id, 0L).intValue(), taskCounts.getOrDefault(s.id, 0L).intValue(),
-                    teamCounts.getOrDefault(s.id, 0L).intValue(), latest, altEnd);
+                    teamCounts.getOrDefault(s.id, 0L).intValue(), latest);
         }).toList();
     }
 
@@ -163,7 +157,7 @@ public class ScenarioService {
                 tasks.stream().map(t -> new TaskDto(t.id, t.key, t.projectId, t.name,
                         demandsByTask.getOrDefault(t.id, List.of()),
                         depsByTask.getOrDefault(t.id, List.of()), t.deadline, t.parallelPct, t.excluded)).toList(),
-                readHolidays(s.holidays));
+                readHolidays(s.holidays), s.slot == null ? null : s.slot.intValue());
     }
 
     private List<HolidayDto> readHolidays(String text) {
@@ -187,7 +181,7 @@ public class ScenarioService {
         String name = req == null || req.name() == null || req.name().isBlank() ? "New plan" : req.name();
         LocalDate start = req == null || req.startDate() == null ? LocalDate.now() : req.startDate();
         ScenarioDoc doc = new ScenarioDoc(null, name, start, null, null, 0, null, List.of(), List.of(), List.of(),
-                List.of());
+                List.of(), null);
         return get(insert(doc, null));
     }
 
@@ -231,14 +225,15 @@ public class ScenarioService {
         return get(insert(copyOf(src, name == null || name.isBlank() ? src.name() + " (copy)" : name, id), id));
     }
 
-    /** The scenario's alternative, in line with the scenario's current projects and tasks. */
+    /** The most scenarios ("alternatives") a plan can have. */
+    public static final int MAX_ALTERNATIVES = 3;
+
+    /** The plan's alternatives by number, each in line with the plan's current projects and tasks. */
     @Transactional
-    public ScenarioDoc alternative(UUID id) {
-        Scenario s = Scenario.find("whatIfOf", id).firstResult();
-        if (s == null) {
-            throw new NotFoundException("No scenario yet");
-        }
-        return synced(s.id);
+    public List<ScenarioDoc> alternatives(UUID id) {
+        plan(id);
+        List<Scenario> alts = Scenario.list("whatIfOf = ?1 order by slot", id);
+        return alts.stream().map(a -> synced(a.id)).toList();
     }
 
     /**
@@ -278,55 +273,121 @@ public class ScenarioService {
         return get(id);
     }
 
-    /** A copy with the same keys, so plans can be matched task by task. Replaces the existing alternative. */
+    /**
+     * A new alternative with the lowest free number: a copy of the plan with the same keys, so plans can be matched
+     * task by task, or a duplicate of the alternative {@code fromId} with its latest plan when that is up to date.
+     */
     @Transactional
-    public ScenarioDoc createAlternative(UUID id) {
-        ScenarioDoc src = get(id);
-        Scenario.delete("whatIfOf", id);
+    public ScenarioDoc createAlternative(UUID id, UUID fromId) {
+        Scenario.findById(plan(id).id, LockModeType.PESSIMISTIC_WRITE);
+        List<Scenario> alts = Scenario.list("whatIfOf", id);
+        int slot = 1;
+        while (slot <= MAX_ALTERNATIVES && hasSlot(alts, slot)) {
+            slot++;
+        }
+        if (slot > MAX_ALTERNATIVES) {
+            throw new Conflict("A plan has " + MAX_ALTERNATIVES + " scenarios at most.");
+        }
+        Map<UUID, UUID> remap = new HashMap<>();
+        UUID copyId;
+        if (fromId == null) {
+            copyId = insert(copyOf(get(id), "Scenario " + slot, null, remap), null);
+        } else {
+            Scenario from = alternativeOf(id, fromId);
+            ScenarioDoc src = synced(from.id);
+            copyId = insert(copyOf(src, src.name() + " copy", null, remap), null);
+        }
+        Scenario copy = Scenario.findById(copyId);
+        copy.whatIfOf = id;
+        copy.slot = (short) slot;
+        if (fromId != null) {
+            remap.put(fromId, copyId);
+            copyLatestRun(fromId, copy, remap);
+        }
         em.flush();
-        UUID copyId = insert(copyOf(src, "Scenario", null), null);
-        Scenario.<Scenario>findById(copyId).whatIfOf = id;
         return get(copyId);
     }
 
+    private static boolean hasSlot(List<Scenario> alts, int slot) {
+        return alts.stream().anyMatch(a -> a.slot != null && a.slot == slot);
+    }
+
+    /** The alternative with only the plan's values again: its teams, their work and its own dates go. */
+    @Transactional
+    public ScenarioDoc resetAlternative(UUID id, UUID altId) {
+        Scenario alt = alternativeOf(id, altId);
+        Scenario.findById(alt.id, LockModeType.PESSIMISTIC_WRITE);
+        ScenarioDoc reset = inLine(get(id), get(alt.id), false);
+        alt.startDate = reset.startDate();
+        alt.parallelPct = reset.parallelPct();
+        alt.holidays = writeHolidays(reset.holidays());
+        alt.version++;
+        alt.updatedAt = Instant.now();
+        em.flush();
+        em.clear();
+        deleteChildren(altId);
+        insertChildren(altId, reset);
+        em.flush();
+        return get(altId);
+    }
+
     /**
-     * A new plan with the scenario's alternative as its inputs, so B becomes the base of the next round; what B leaves
-     * out isn't in it. B's latest plan comes along when it is still up to date, so the new plan opens planned. The
-     * scenario and its alternative stay.
+     * A new plan with the alternative's inputs, so it becomes the base of the next round; what it leaves out isn't in
+     * it. Its latest plan comes along when it is still up to date, so the new plan opens planned. The plan and its
+     * alternatives stay.
      */
     @Transactional
-    public ScenarioDoc copyAlternative(UUID id, String name) {
+    public ScenarioDoc copyAlternative(UUID id, UUID altId, String name) {
         ScenarioDoc original = get(id);
-        Scenario alt = Scenario.find("whatIfOf", id).firstResult();
-        if (alt == null) {
-            throw new NotFoundException("No scenario yet");
-        }
+        Scenario alt = alternativeOf(id, altId);
         ScenarioDoc b = synced(alt.id);
         Map<UUID, UUID> remap = new HashMap<>();
-        String newName = name == null || name.isBlank() ? original.name() + " (B)" : name;
+        String newName = name == null || name.isBlank() ? original.name() + " (" + b.name() + ")" : name;
         UUID copyId = insert(copyOf(inPlan(b), newName, id, remap), id);
         remap.put(alt.id, copyId);
-
-        Scenario altNow = Scenario.findById(alt.id);
-        SolveRun done = SolveRun.find("scenarioId = ?1 and status = ?2 order by startedAt desc", alt.id, SolveRun.DONE)
-                .firstResult();
-        if (done != null && !altNow.updatedAt.isAfter(done.startedAt)) {
-            Scenario copy = Scenario.findById(copyId);
-            SolveRun run = new SolveRun();
-            run.id = UUID.randomUUID();
-            run.scenarioId = copyId;
-            run.status = SolveRun.DONE;
-            run.inputSnapshot = withIdsOf(done.inputSnapshot, remap);
-            run.taskOrder = done.taskOrder; // task keys, the same in the copy
-            run.score = done.score;
-            run.result = withIdsOf(done.result, remap);
-            run.startedAt = copy.updatedAt;
-            run.finishedAt = done.finishedAt == null ? copy.updatedAt
-                    : copy.updatedAt.plus(Duration.between(done.startedAt, done.finishedAt));
-            run.persist();
-        }
+        copyLatestRun(alt.id, Scenario.findById(copyId), remap);
         em.flush();
         return get(copyId);
+    }
+
+    /** {@code from}'s latest finished run as a run of {@code to}, ids remapped, when {@code from} hasn't changed since. */
+    private void copyLatestRun(UUID from, Scenario to, Map<UUID, UUID> remap) {
+        Scenario fromNow = Scenario.findById(from);
+        SolveRun done = SolveRun.find("scenarioId = ?1 and status = ?2 order by startedAt desc", from, SolveRun.DONE)
+                .firstResult();
+        if (done == null || fromNow.updatedAt.isAfter(done.startedAt)) {
+            return;
+        }
+        SolveRun run = new SolveRun();
+        run.id = UUID.randomUUID();
+        run.scenarioId = to.id;
+        run.status = SolveRun.DONE;
+        run.inputSnapshot = withIdsOf(done.inputSnapshot, remap);
+        run.taskOrder = done.taskOrder; // task keys, the same in the copy
+        run.score = done.score;
+        run.result = withIdsOf(done.result, remap);
+        run.startedAt = to.updatedAt;
+        run.finishedAt = done.finishedAt == null ? to.updatedAt
+                : to.updatedAt.plus(Duration.between(done.startedAt, done.finishedAt));
+        run.persist();
+    }
+
+    /** A plan, not an alternative. */
+    private static Scenario plan(UUID id) {
+        Scenario s = Scenario.findById(id);
+        if (s == null || s.whatIfOf != null) {
+            throw new NotFoundException("Plan not found");
+        }
+        return s;
+    }
+
+    /** One of the plan's alternatives. */
+    private static Scenario alternativeOf(UUID id, UUID altId) {
+        Scenario alt = Scenario.findById(altId);
+        if (alt == null || !id.equals(alt.whatIfOf)) {
+            throw new NotFoundException("Scenario not found");
+        }
+        return alt;
     }
 
     private static final Pattern UUID_TEXT = Pattern.compile(
@@ -395,7 +456,7 @@ public class ScenarioService {
                     t.parallelPct(), own != null && own.excluded());
         }).toList();
         return new ScenarioDoc(alt.id(), alt.name(), original.startDate(), original.parallelPct(), alt.parentId(),
-                alt.version(), alt.updatedAt(), groups, projects, tasks, list(original.holidays()));
+                alt.version(), alt.updatedAt(), groups, projects, tasks, list(original.holidays()), alt.slot());
     }
 
     /** Same inputs; the order of a task's dependencies doesn't matter. */
@@ -432,7 +493,7 @@ public class ScenarioService {
                                 d.people())).toList(),
                         t.dependsOn().stream().map(remap::get).toList(), t.deadline(), t.parallelPct(),
                         t.excluded())).toList(),
-                list(src.holidays()));
+                list(src.holidays()), null);
     }
 
     /**
@@ -470,7 +531,7 @@ public class ScenarioService {
                 .toList();
         List<TaskDto> tasks = list(doc.tasks()).stream().filter(t -> !out.contains(t.id())).toList();
         return new ScenarioDoc(doc.id(), doc.name(), doc.startDate(), doc.parallelPct(), doc.parentId(), doc.version(),
-                doc.updatedAt(), doc.groups(), projects, tasks, doc.holidays());
+                doc.updatedAt(), doc.groups(), projects, tasks, doc.holidays(), doc.slot());
     }
 
     @Transactional
@@ -589,7 +650,7 @@ public class ScenarioService {
         }
         int parallel = d.parallelPct() != null ? d.parallelPct() : DEFAULT_PARALLEL_PCT;
         return new ScenarioDoc(d.id(), d.name(), d.startDate(), parallel, d.parentId(), d.version(), d.updatedAt(),
-                groups, projects, tasks, list(d.holidays()));
+                groups, projects, tasks, list(d.holidays()), d.slot());
     }
 
     private Map<UUID, Long> counts(String jpql) {

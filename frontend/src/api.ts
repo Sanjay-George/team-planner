@@ -26,6 +26,8 @@ export interface ScenarioDoc {
   groups: Group[]; projects: Project[]; tasks: Task[]
   /** Days nobody works, besides weekends. */
   holidays: Holiday[]
+  /** A scenario's number, 1 to 3 (null for a plan); it picks the scenario's colour. Read-only. */
+  slot?: number | null
 }
 export interface LatestProject {
   key: string; name: string; color: string | null; priority: number
@@ -40,8 +42,6 @@ export interface ScenarioSummary {
   id: string; name: string; startDate: string; parentId: string | null
   updatedAt: string; projectCount: number; taskCount: number; teamCount: number
   latest: LatestRun | null
-  /** When everything is done in B's latest plan, or null. */
-  alternativeEndDate: string | null
 }
 export interface RunSummary {
   id: string; scenarioId: string; status: 'SOLVING' | 'DONE' | 'FAILED'; score: string | null
@@ -106,19 +106,14 @@ export const api = {
   solve: (id: string, warmStartRunId?: string) =>
     call<{ runId: string }>('POST', `/scenarios/${id}/solve`, { warmStartRunId }),
   listRuns: (id: string) => call<RunSummary[]>('GET', `/scenarios/${id}/runs`),
-  /** The scenario's alternative ("scenario" in the UI), or null when it has none. Its projects and tasks are always the original's. */
-  getAlternative: async (id: string) => {
-    try {
-      return await call<ScenarioDoc>('GET', `/scenarios/${id}/alternative`)
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 404) return null
-      throw e
-    }
-  },
-  /** A fresh copy of the scenario as its alternative, replacing the old one. */
-  createAlternative: (id: string) => call<ScenarioDoc>('POST', `/scenarios/${id}/alternative`),
+  /** The plan's alternatives ("scenarios" in the UI) by number. Their projects and tasks are always the plan's. */
+  listAlternatives: (id: string) => call<ScenarioDoc[]>('GET', `/scenarios/${id}/alternatives`),
+  /** A new alternative with the lowest free number: a copy of the plan, or of the alternative {@code from}. */
+  createAlternative: (id: string, from?: string) => call<ScenarioDoc>('POST', `/scenarios/${id}/alternatives`, { from }),
+  /** The alternative with the plan's teams, work and dates again. */
+  resetAlternative: (id: string, altId: string) => call<ScenarioDoc>('POST', `/scenarios/${id}/alternatives/${altId}/reset`),
   /** A new plan with the alternative's inputs, and its latest plan when that is up to date. */
-  copyAlternative: (id: string) => call<ScenarioDoc>('POST', `/scenarios/${id}/alternative/copy`, {}),
+  copyAlternative: (id: string, altId: string) => call<ScenarioDoc>('POST', `/scenarios/${id}/alternatives/${altId}/copy`, {}),
   getRun: (runId: string) => call<RunDetail>('GET', `/runs/${runId}`),
   stopRun: (runId: string) => call<void>('DELETE', `/runs/${runId}`),
 }

@@ -14,6 +14,7 @@ import jakarta.ws.rs.PathParam;
 
 import ing.master.teamplanner.api.Dtos.CloneScenario;
 import ing.master.teamplanner.api.Dtos.CreateScenario;
+import ing.master.teamplanner.api.Dtos.NewAlternative;
 import ing.master.teamplanner.api.Dtos.RunSummary;
 import ing.master.teamplanner.api.Dtos.ScenarioDoc;
 import ing.master.teamplanner.api.Dtos.ScenarioSummary;
@@ -82,24 +83,31 @@ public class ScenarioResource {
         return solver.list(id);
     }
 
-    /** The scenario's alternative, or 404 when it has none. */
+    /** The plan's scenarios ("alternatives" in the code), by number. */
     @GET
-    @Path("/{id}/alternative")
-    public ScenarioDoc alternative(@PathParam("id") UUID id) {
-        return scenarios.alternative(id);
+    @Path("/{id}/alternatives")
+    public List<ScenarioDoc> alternatives(@PathParam("id") UUID id) {
+        return scenarios.alternatives(id);
     }
 
-    /** Creates the alternative as a copy of the scenario, replacing any existing one ("reset"). */
+    /** A new scenario with the lowest free number: a copy of the plan, or of the scenario {@code from}. 409 at three. */
     @POST
-    @Path("/{id}/alternative")
-    public ScenarioDoc createAlternative(@PathParam("id") UUID id) {
-        return scenarios.createAlternative(id);
+    @Path("/{id}/alternatives")
+    public ScenarioDoc createAlternative(@PathParam("id") UUID id, NewAlternative req) {
+        return scenarios.createAlternative(id, req == null ? null : req.from());
     }
 
-    /** A new plan made from the scenario's alternative, with its latest plan when that is up to date. */
+    /** The scenario with the plan's teams, work and dates again. */
     @POST
-    @Path("/{id}/alternative/copy")
-    public ScenarioDoc copyAlternative(@PathParam("id") UUID id, CloneScenario req) {
-        return scenarios.copyAlternative(id, req == null ? null : req.name());
+    @Path("/{id}/alternatives/{altId}/reset")
+    public ScenarioDoc resetAlternative(@PathParam("id") UUID id, @PathParam("altId") UUID altId) {
+        return scenarios.resetAlternative(id, altId);
+    }
+
+    /** A new plan made from the scenario, with its latest plan when that is up to date. */
+    @POST
+    @Path("/{id}/alternatives/{altId}/copy")
+    public ScenarioDoc copyAlternative(@PathParam("id") UUID id, @PathParam("altId") UUID altId, CloneScenario req) {
+        return scenarios.copyAlternative(id, altId, req == null ? null : req.name());
     }
 }

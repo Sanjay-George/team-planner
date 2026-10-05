@@ -17,11 +17,11 @@ public final class Dtos {
 
     /**
      * {@code parallelPct}: the default parallel share of tasks, in percent (null = 80); {@code holidays}: days nobody
-     * works, besides weekends.
+     * works, besides weekends; {@code slot}: an alternative's number, 1 to 3, and null for a plan (read-only).
      */
     public record ScenarioDoc(UUID id, String name, LocalDate startDate, Integer parallelPct, UUID parentId,
                               int version, Instant updatedAt, List<GroupDto> groups, List<ProjectDto> projects,
-                              List<TaskDto> tasks, List<HolidayDto> holidays) {
+                              List<TaskDto> tasks, List<HolidayDto> holidays, Integer slot) {
     }
 
     /** Nobody works from {@code from} to {@code to}, both included. */
@@ -48,13 +48,9 @@ public final class Dtos {
     public record DemandDto(UUID groupId, BigDecimal effort, BigDecimal people) {
     }
 
-    /**
-     * A plan in the list. {@code latest}: its latest finished plan, or null when it has none;
-     * {@code alternativeEndDate}: when everything is done in its alternative's latest finished plan, or null.
-     */
+    /** A plan in the list. {@code latest}: its latest finished plan, or null when it has none. */
     public record ScenarioSummary(UUID id, String name, LocalDate startDate, UUID parentId, Instant updatedAt,
-                                  int projectCount, int taskCount, int teamCount, LatestRun latest,
-                                  LocalDate alternativeEndDate) {
+                                  int projectCount, int taskCount, int teamCount, LatestRun latest) {
     }
 
     /**
@@ -73,6 +69,10 @@ public final class Dtos {
     }
 
     public record CloneScenario(String name) {
+    }
+
+    /** {@code from}: an alternative of the same plan to duplicate; null for a fresh copy of the plan. */
+    public record NewAlternative(UUID from) {
     }
 
     /** {@code warmStartRunId}: start from that run's task order, of this scenario or its original. */

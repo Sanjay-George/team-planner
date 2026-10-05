@@ -24,9 +24,11 @@ public class Scenario extends PanacheEntityBase {
     public int parallelPct = 80;
     @Column(name = "parent_id")
     public UUID parentId;
-    /** Set on an alternative (a "scenario" in the UI): the scenario it is an alternative of. Hidden from the scenario list. */
+    /** Set on an alternative (a "scenario" in the UI): the plan it is an alternative of. Hidden from the plan list. */
     @Column(name = "what_if_of")
     public UUID whatIfOf;
+    /** An alternative's number, 1 to 3; it picks the scenario's colour and stays when another one is deleted. */
+    public Short slot;
     /** The plan's holidays, a JSON array of {@code HolidayDto}. */
     @ColumnTransformer(write = "?::jsonb")
     public String holidays = "[]";

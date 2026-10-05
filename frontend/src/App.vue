@@ -13,9 +13,10 @@ const scenario = useAlternative()
 const route = useRoute()
 const toast = useToast()
 
-/** Undoes where the change was made: B in Compare, A anywhere else. */
+/** Undoes where the change was made: the open scenario in its tab, the plan anywhere else. */
 function undo(message: ToastMessageOptions) {
-  ;(route.params.mode === 'compare' ? scenario : plan).undo()
+  const view = route.params.view
+  ;(view && view !== 'overview' ? scenario : plan).undo()
   toast.remove(message)
 }
 </script>

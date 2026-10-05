@@ -64,7 +64,7 @@ final class SampleData {
                 d(dev, "4", "1"), d(po, "2", "1"));
 
         return new ScenarioDoc(null, "Sample: Q4 roadmap", start, ScenarioService.DEFAULT_PARALLEL_PCT, null, 0, null,
-                b.groups, b.projects, b.tasks, List.of());
+                b.groups, b.projects, b.tasks, List.of(), null);
     }
 
     private static DemandDto d(UUID group, String effort, String people) {
