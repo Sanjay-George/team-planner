@@ -502,12 +502,15 @@ const workingDays = (s: Seg) => s.toDay - s.fromDay + 1
 const names = (list: string[], max = 3) =>
   list.length <= max ? list.join(', ') : `${list.slice(0, max).join(', ')} and ${list.length - max} more`
 
+/** Gap where the number of people changes. */
+const SEG_GAP = 2
+
 /**
  * A bar in pieces around holidays, with the holiday stretches between them. Its people show on the widest piece, when
  * there are two or more and there is room for the number.
  */
 function segParts(s: Seg) {
-  const { pieces, breaks } = cut(x(s.from), segEnd(s))
+  const { pieces, breaks } = cut(x(s.from), segEnd(s) - (s.next ? SEG_GAP : 0))
   const widest = pieces.reduce((w, p, i) => (p.width > pieces[w].width ? i : w), 0)
   const label = s.people >= 2 - 1e-9 ? formatNumber(Math.round(s.people * 10) / 10) : ''
   return { breaks, pieces: pieces.map((p, i) => ({ ...p, label: i === widest && p.width >= 12 ? label : '' })) }
