@@ -76,8 +76,8 @@ export function isoWeek(date: string) {
 export interface Readiness {
   readyDay: number
   ready: string
-  /** What sets the ready day: the plan start, the project's "not before" date, or the dependencies done last. */
-  because: { kind: 'start' } | { kind: 'notBefore' } | { kind: 'after'; names: string[] }
+  /** What sets the ready day: the plan start, the task's or project's "not before" date, or the dependencies done last. */
+  because: { kind: 'start' } | { kind: 'notBefore'; of: 'task' | 'project' } | { kind: 'after'; names: string[] }
   /** Working days between being ready and starting. */
   waited: number
   /** Teams the task needs, all fully booked while it waited (the simulator starts a task as soon as one has room). */
@@ -94,13 +94,15 @@ export function readiness(result: PlanResult, doc: ScenarioDoc): Map<string, Rea
     const task = doc.tasks.find(x => x.id === t.taskId)
     if (!task || t.startDay === null) continue
     const project = doc.projects.find(p => p.id === t.projectId)
-    const notBefore = project?.earliestStart ? cal.indexOnOrAfter(project.earliestStart) : 0
+    const projectNotBefore = project?.earliestStart ? cal.indexOnOrAfter(project.earliestStart) : 0
+    const taskNotBefore = task.earliestStart ? cal.indexOnOrAfter(task.earliestStart) : 0
+    const notBefore = Math.max(projectNotBefore, taskNotBefore)
     const preds = task.dependsOn.map(id => byId.get(id)).filter(p => p?.endDay !== null && p?.endDay !== undefined)
     const afterDay = preds.length ? Math.max(...preds.map(p => p!.endDay! + 1)) : 0
     const readyDay = Math.max(notBefore, afterDay)
     const because: Readiness['because'] = preds.length && afterDay >= notBefore && afterDay > 0
       ? { kind: 'after', names: preds.filter(p => p!.endDay! + 1 === afterDay).map(p => p!.name) }
-      : notBefore > 0 ? { kind: 'notBefore' } : { kind: 'start' }
+      : notBefore > 0 ? { kind: 'notBefore', of: taskNotBefore >= projectNotBefore ? 'task' : 'project' } : { kind: 'start' }
     const waited = Math.max(0, t.startDay - readyDay)
     const needed = waited > 0 ? task.demands.filter(d => d.effort > 0 && d.people > 0).map(d => d.groupId) : []
     out.set(t.taskId, {

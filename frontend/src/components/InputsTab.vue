@@ -21,8 +21,8 @@ import type { GridApi, GridColumn, GridRow, MoveTarget } from './grid/types'
 
 /**
  * The Input step. {@code base}: the plan, all editable. {@code b}: its alternative B, where only teams, their work
- * on each task, project priority and dates, task deadlines, and which projects and tasks are in can change; cells that
- * differ from A show A's value.
+ * on each task, project priority and dates, task dates, and which projects and tasks are in can change; cells that
+ * differ from A show A's value. Which tasks are done follows A.
  * {@code a-view}: the plan, read-only, next to B.
  */
 const props = defineProps<{ mode?: 'base' | 'b' | 'a-view' }>()
@@ -121,9 +121,9 @@ function taskDiff(row: GridRow, col: GridColumn): Diff | undefined {
   const t = base.value && taskById.value.get(row.id)
   if (!t) return undefined
   if (col.key === IN_COL) return t.excluded ? { tip: 'Left out of B' } : undefined
-  if (col.key === 'deadline') {
+  if (col.key === 'deadline' || col.key === 'earliestStart') {
     const o = base.value!.tasks.get(t.key)
-    return o && (o.deadline ?? null) !== (t.deadline ?? null) ? diff(formatDate(o.deadline)) : undefined
+    return o && (o[col.key] ?? null) !== (t[col.key] ?? null) ? diff(formatDate(o[col.key])) : undefined
   }
   const c = parseCol(col.key)
   if (!c) return undefined
@@ -154,6 +154,7 @@ const inColumn = (what: string): GridColumn => ({
 
 /** Why a task is out, for the tooltip on its In B box. */
 function outText(t: Task) {
+  if (t.done) return 'Done: not planned.'
   const o = out.value.get(t.id)
   if (!o || o.by === 'self') return undefined
   if (o.by === 'project') return 'Out with its project.'
@@ -271,9 +272,14 @@ function removeProjects(rows: GridRow[]) {
 
 // ---- Tasks ----
 
+const DONE_COL = 'done'
 const taskColumns = computed<GridColumn[]>(() => [
   ...(mode === 'b' ? [inColumn('task')] : []),
   { key: 'name', header: 'Task', type: 'text', width: 260, sticky: true },
+  {
+    key: DONE_COL, header: 'Done', type: 'check', width: 64, sticky: true,
+    help: 'Tick when the task is finished. It is no longer planned, and tasks that wait for it can start.',
+  },
   ...doc.value.groups.flatMap(g => {
     const team = g.name || 'this team'
     return [
@@ -300,6 +306,10 @@ const taskColumns = computed<GridColumn[]>(() => [
     help: 'Optional. The date this task must be finished by. Meeting deadlines counts more than priority.',
   },
   {
+    key: 'earliestStart', header: 'Not before', type: 'date', width: 132,
+    help: 'Optional. No work on this task starts before this date, such as while waiting for an answer.',
+  },
+  {
     key: 'deps', header: 'Waits for', type: 'custom', width: 320,
     help: 'Tasks that must be finished before this one can start.',
   },
@@ -308,6 +318,9 @@ const taskColumns = computed<GridColumn[]>(() => [
 // ---- Search, fold, shortcuts ----
 
 const query = ref('')
+/** Hides the tasks that are done, and projects with nothing else left. */
+const hideDone = ref(false)
+const hasDone = computed(() => doc.value.tasks.some(t => t.done))
 const searchOpen = ref(false)
 const searchInput = ref<HTMLInputElement>()
 const allCollapsed = ref(false)
@@ -343,13 +356,14 @@ const taskRows = computed<GridRow[]>(() => {
   const q = query.value.trim().toLowerCase()
   return doc.value.projects.flatMap(p => {
     const all = doc.value.tasks.filter(t => t.projectId === p.id)
-    const tasks = all.filter(t => (!q || t.name.toLowerCase().includes(q)) && (!onlyChanged.value || taskIsChanged(t)))
-    if ((q || onlyChanged.value) && !tasks.length) return []
+    const tasks = all.filter(t => (!q || t.name.toLowerCase().includes(q)) && (!onlyChanged.value || taskIsChanged(t))
+      && !(hideDone.value && t.done))
+    if ((q || onlyChanged.value || (hideDone.value && all.length)) && !tasks.length) return []
     const section = `sec:${p.id}`
     return [
       { id: section, kind: 'section' as const, label: p.name || 'Unnamed project', color: p.color,
         meta: mode === 'b' && p.excluded ? `P${p.priority} · not in B` : `P${p.priority}` },
-      ...tasks.map(t => ({ id: t.id, kind: 'data' as const, section, off: out.value.has(t.id) })),
+      ...tasks.map(t => ({ id: t.id, kind: 'data' as const, section, off: !!t.done || out.value.has(t.id) })),
       ...(locked || q ? [] : [{ id: `new:${p.id}`, kind: 'new' as const, section }]),
     ]
   })
@@ -369,9 +383,11 @@ function getTask(row: GridRow, col: GridColumn) {
   const t = taskById.value.get(row.id)
   if (!t) return null
   if (col.key === IN_COL) return !out.value.has(t.id)
+  if (col.key === DONE_COL) return !!t.done
   if (col.key === 'name') return t.name
   if (col.key === 'deps') return t.dependsOn
   if (col.key === 'deadline') return t.deadline ?? null
+  if (col.key === 'earliestStart') return t.earliestStart ?? null
   if (col.key === PARALLEL_COL) return t.parallelPct
   const c = parseCol(col.key)
   const d = c && t.demands.find(x => x.groupId === c.group.id)
@@ -387,9 +403,11 @@ function setTask(row: GridRow, col: GridColumn, v: unknown) {
   const t = taskById.value.get(row.id)
   if (!t) return
   if (col.key === IN_COL) { t.excluded = !v; return }
+  if (col.key === DONE_COL) { t.done = !!v; return }
   if (col.key === 'name') { t.name = String(v ?? ''); return }
   if (col.key === 'deps') { t.dependsOn = Array.isArray(v) ? v.filter(id => id !== t.id) : []; return }
   if (col.key === 'deadline') { t.deadline = (v as string | null) ?? null; return }
+  if (col.key === 'earliestStart') { t.earliestStart = (v as string | null) ?? null; return }
   if (col.key === PARALLEL_COL) { t.parallelPct = (v as number | null) ?? null; return }
   const c = parseCol(col.key)
   if (!c) return
@@ -410,9 +428,10 @@ function setTask(row: GridRow, col: GridColumn, v: unknown) {
 }
 
 function taskReadonly(row: GridRow, col: GridColumn) {
-  // A task out with its project, or because it waits for one that is out, comes back with that one.
-  if (col.key === IN_COL) return readOnly || (out.value.get(row.id)?.by ?? 'self') !== 'self'
-  if (readOnly || (locked && !parseCol(col.key) && col.key !== 'deadline')) return true
+  // A task out with its project, or because it waits for one that is out, comes back with that one. One that is done
+  // isn't planned either way.
+  if (col.key === IN_COL) return readOnly || !!taskById.value.get(row.id)?.done || (out.value.get(row.id)?.by ?? 'self') !== 'self'
+  if (readOnly || (locked && !parseCol(col.key) && col.key !== 'deadline' && col.key !== 'earliestStart')) return true
   return col.key.startsWith('people:') && getTask(row, { ...col, key: col.key.replace('people:', 'days:') }) === null
 }
 
@@ -449,7 +468,9 @@ function depsText(row: GridRow) {
 function createTask(row: GridRow, name: string) {
   const projectId = row.id.slice('new:'.length)
   const id = uuid()
-  const task: Task = { id, key: id, projectId, name, demands: [], dependsOn: [], deadline: null, parallelPct: null }
+  const task: Task = {
+    id, key: id, projectId, name, demands: [], dependsOn: [], deadline: null, parallelPct: null, earliestStart: null,
+  }
   const tasks = doc.value.tasks
   let at = tasks.length
   for (let i = tasks.length - 1; i >= 0; i--) {
@@ -602,9 +623,10 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
     <section class="ui-card">
       <header class="ui-card-head">
         <h3>Tasks</h3>
-        <i v-if="mode === 'b'" v-tooltip.bottom="'Names, order, waits for and parallel follow A.'" class="pi pi-lock ui-info" />
+        <i v-if="mode === 'b'" v-tooltip.bottom="'Names, order, done, waits for and parallel follow A.'" class="pi pi-lock ui-info" />
         <i v-else v-tooltip.bottom="TASKS_HELP" class="pi pi-info-circle ui-info" />
         <div class="ui-card-tools">
+          <label v-if="hasDone" class="only-changed"><Checkbox v-model="hideDone" binary /> Hide done</label>
           <label v-if="mode === 'b'" class="only-changed"><Checkbox v-model="onlyChanged" binary /> Only changed rows</label>
           <span v-if="searchOpen" class="search">
             <i class="pi pi-search" />
@@ -624,6 +646,7 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
       <p v-if="!doc.projects.length" class="empty">Add a project first.</p>
       <p v-else-if="query && !taskRows.length" class="empty">No task matches "{{ query }}".</p>
       <p v-else-if="onlyChanged && !taskRows.length" class="empty">No task differs from A.</p>
+      <p v-else-if="hideDone && !taskRows.length" class="empty">Every task is done.</p>
       <DataGrid v-else ref="tasksGrid" :changed="base ? tipOf(taskDiff) : undefined" :base="base ? wasOf(taskDiff) : undefined"
                 label="Tasks" :columns="taskColumns"
                 :rows="taskRows" :get="getTask" :set="setTask" :readonly="taskReadonly" :error="errorOf" :hint="taskHint"
@@ -632,7 +655,8 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
                 new-placeholder="Add a task" max-height="calc(100vh - 220px)" @edit-custom="editCustom">
         <template #cell-deps="{ row }">
           <span class="deps">
-            <span v-for="id in taskById.get(row.id)?.dependsOn ?? []" :key="id" class="dep">
+            <span v-for="id in taskById.get(row.id)?.dependsOn ?? []" :key="id" class="dep"
+                  :class="{ 'dep-done': taskById.get(id)?.done }">
               {{ taskById.get(id)?.name || '?' }}
             </span>
           </span>
@@ -700,6 +724,7 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
   border: 1px solid var(--p-content-border-color);
   font-size: 0.78rem;
 }
+.dep-done { color: var(--p-text-muted-color); text-decoration: line-through; }
 .deps-head { margin-bottom: 8px; color: var(--p-text-muted-color); }
 .deps-head strong { color: var(--p-text-color); }
 .deps-list { width: 22rem; }

@@ -174,6 +174,41 @@ class ScheduleSimulatorTest {
     }
 
     @Test
+    void taskEarliestStartIsRespectedAfterTheProjects() {
+        var s = new TestScenarios();
+        UUID dev = s.group("dev", "2");
+        UUID p = s.project("p", 1, null, LocalDate.of(2026, 10, 12));
+        UUID later = s.task(p, "later", List.of(), d(dev, "1", "1"));
+        UUID earlier = s.task(p, "earlier", List.of(), d(dev, "1", "1"));
+        s.notBefore(later, LocalDate.of(2026, 10, 19));
+        s.notBefore(earlier, LocalDate.of(2026, 10, 6));
+
+        var r = run(s, later, earlier);
+        assertEquals(10, r.start()[s.index(later)]);
+        assertEquals(5, r.start()[s.index(earlier)]);
+    }
+
+    @Test
+    void doneTaskIsNotPlannedAndHoldsNothingUp() {
+        var s = new TestScenarios();
+        UUID dev = s.group("dev", "1");
+        UUID p = s.project("p", 1);
+        UUID done = s.task(p, "done", List.of(), d(dev, "10", "1"));
+        UUID next = s.task(p, "next", List.of(done), d(dev, "1", "1"));
+        UUID allDone = s.project("all done", 1);
+        UUID other = s.task(allDone, "other", List.of(), d(dev, "5", "1"));
+        s.done(done);
+        s.done(other);
+
+        var built = ProblemBuilder.build(s.doc(), null);
+        assertEquals(List.of(next), built.doc().tasks().stream().map(t -> t.id()).toList());
+        assertEquals(List.of(), built.doc().tasks().get(0).dependsOn());
+        assertEquals(List.of(p), built.doc().projects().stream().map(x -> x.id()).toList());
+        var r = ScheduleSimulator.simulate(built.model(), built.initialOrder(), false);
+        assertEquals(0, r.start()[0]);
+    }
+
+    @Test
     void workBeyondHorizonIsUnfinishedAndPenalized() {
         var s = new TestScenarios();
         UUID dev = s.group("dev", "1");

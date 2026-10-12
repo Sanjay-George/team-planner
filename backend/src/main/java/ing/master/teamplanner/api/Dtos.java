@@ -38,10 +38,12 @@ public final class Dtos {
 
     /**
      * {@code parallelPct}: share of the work that can be split between people, in percent (null = default);
-     * {@code excluded}: B leaves the task out, and with it every task that waits for it.
+     * {@code excluded}: B leaves the task out, and with it every task that waits for it; {@code earliestStart}: no work
+     * starts before this date; {@code done}: finished already, so it isn't planned and nothing waits for it.
      */
     public record TaskDto(UUID id, UUID key, UUID projectId, String name, List<DemandDto> demands,
-                          List<UUID> dependsOn, LocalDate deadline, Integer parallelPct, boolean excluded) {
+                          List<UUID> dependsOn, LocalDate deadline, Integer parallelPct, boolean excluded,
+                          LocalDate earliestStart, boolean done) {
     }
 
     /** {@code effort}: person-days for one person doing it alone; {@code people}: the most people at once, whole. */

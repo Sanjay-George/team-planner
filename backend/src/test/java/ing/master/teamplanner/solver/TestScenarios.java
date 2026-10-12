@@ -50,8 +50,22 @@ final class TestScenarios {
     UUID task(UUID project, String name, LocalDate deadline, Integer parallelPct, List<UUID> deps,
               DemandDto... demands) {
         UUID id = UUID.randomUUID();
-        tasks.add(new TaskDto(id, id, project, name, List.of(demands), deps, deadline, parallelPct, false));
+        tasks.add(new TaskDto(id, id, project, name, List.of(demands), deps, deadline, parallelPct, false, null, false));
         return id;
+    }
+
+    /** Marks the task done. */
+    void done(UUID taskId) {
+        TaskDto t = tasks.get(index(taskId));
+        tasks.set(index(taskId), new TaskDto(t.id(), t.key(), t.projectId(), t.name(), t.demands(), t.dependsOn(),
+                t.deadline(), t.parallelPct(), t.excluded(), t.earliestStart(), true));
+    }
+
+    /** Sets the task's "not before" date. */
+    void notBefore(UUID taskId, LocalDate date) {
+        TaskDto t = tasks.get(index(taskId));
+        tasks.set(index(taskId), new TaskDto(t.id(), t.key(), t.projectId(), t.name(), t.demands(), t.dependsOn(),
+                t.deadline(), t.parallelPct(), t.excluded(), date, t.done()));
     }
 
     static DemandDto d(UUID group, String effort, String people) {

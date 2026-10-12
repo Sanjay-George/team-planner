@@ -99,7 +99,7 @@ final class SampleData {
         UUID task(UUID project, String name, LocalDate deadline, Integer parallelPct, List<UUID> dependsOn,
                   DemandDto... demands) {
             UUID id = UUID.randomUUID();
-            tasks.add(new TaskDto(id, id, project, name, List.of(demands), dependsOn, deadline, parallelPct, false));
+            tasks.add(new TaskDto(id, id, project, name, List.of(demands), dependsOn, deadline, parallelPct, false, null, false));
             return id;
         }
     }

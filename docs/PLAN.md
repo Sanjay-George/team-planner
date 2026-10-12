@@ -166,7 +166,7 @@ erDiagram
     scenario { uuid id PK; date start_date; smallint parallel_pct; jsonb holidays; uuid parent_id FK; uuid what_if_of FK; smallint slot; int version }
     resource_group { uuid id PK; uuid key; numeric capacity_fte }
     project { uuid id PK; uuid key; smallint priority; date deadline; date earliest_start }
-    task { uuid id PK; uuid key; date deadline; smallint parallel_pct; int sort_index }
+    task { uuid id PK; uuid key; date deadline; date earliest_start; smallint parallel_pct; boolean done; int sort_index }
     task_demand { uuid task_id PK; uuid group_id PK; numeric effort_md; numeric people_fte }
     task_dependency { uuid task_id PK; uuid depends_on_id PK }
     solve_run { uuid id PK; text status; jsonb input_snapshot; jsonb task_order; jsonb result; timestamptz started_at }
@@ -175,6 +175,7 @@ erDiagram
 - **Holidays are a JSON list on `scenario`** (`V7__holidays.sql`) — `[{from, to, name}]`, no FKs, always read whole. Copied into each run's snapshot and returned in its result, so the timeline shades the days that plan used.
 - **Column names are historical** — `capacity_fte` is the team size and `people_fte` the max people, both whole people since `V5__whole_people.sql`. Renaming isn't worth a migration.
 - **Effort is remaining effort** — `start_date` is "today"; re-plan by updating remaining person-days. No progress tracking.
+- **Done tasks stay in the plan** (`V10__task_done_not_before.sql`) — a task marked done isn't planned and tasks that wait for it no longer wait (`ScenarioService.inPlan`), so finished work needn't be deleted. Set on the plan only; scenarios follow it, and a scenario saved as a new plan keeps them done. A task's own `earliest_start` ("not before") works like the project's, the later one wins; scenarios can change it.
 - **`key`** — copied on copy and alternative, so plans and inputs are matched across scenarios.
 - **Validation on save** (`ScenarioValidator`, mirrored in `lib/validate.ts`) — dependencies form a DAG within the scenario (400 with the cycle); person-days ≥ 0 with at most 2 decimals; team size and max people whole, max people between 1 and the team size; priority 1..5; parallel share 0..100.
 - **Saving rewrites the children** — a whole-document PUT deletes and re-inserts groups, projects and tasks with the client's ids, so ids stay stable. Revisit when a table first references `task` or `project` (it would be wiped by `ON DELETE CASCADE`).

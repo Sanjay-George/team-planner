@@ -970,7 +970,7 @@ td.dg-active.dg-error { box-shadow: inset 0 0 0 2px var(--bad); }
 td.dg-readonly .dg-check { cursor: default; opacity: 0.5; }
 tr.dg-off td:not(.dg-center) { color: var(--p-text-muted-color); }
 tr.dg-off td:not(.dg-center) > * { opacity: 0.6; }
-tr.dg-off td.dg-center + td .dg-text { text-decoration: line-through; }
+tr.dg-off td.dg-center + td .dg-text, tr.dg-off td.dg-sticky .dg-text { text-decoration: line-through; }
 .dg-swatch { display: inline-block; width: 18px; height: 18px; border-radius: var(--radius); vertical-align: middle; border: 1px solid var(--p-content-border-color); }
 .dg-color { display: flex; justify-content: space-between; align-items: center; }
 .dg-color .pi { font-size: 0.8rem; color: var(--p-text-muted-color); }

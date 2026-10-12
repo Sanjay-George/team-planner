@@ -12,11 +12,15 @@ export interface Demand { groupId: string; effort: number; people: number }
 /**
  * {@code parallelPct}: how much of the work can be split between people, in percent; null = the scenario default.
  * {@code excluded}: B leaves the task out, and with it every task that waits for it.
+ * {@code earliestStart}: no work on it starts before this date.
+ * {@code done}: finished already: not planned, in the plan and its scenarios, and tasks that wait for it no longer wait.
  */
 export interface Task {
   id: string; key: string; projectId: string; name: string
   demands: Demand[]; dependsOn: string[]; deadline: string | null; parallelPct: number | null
+  earliestStart: string | null
   excluded?: boolean
+  done?: boolean
 }
 /** Nobody works from {@code from} to {@code to}, both included. */
 export interface Holiday { from: string; to: string; name: string }

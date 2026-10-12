@@ -168,6 +168,7 @@ class ScenarioApiTest {
         bProjects.get(1).put("deadline", "2027-06-30");
         bProjects.get(0).put("earliestStart", "2026-11-02");
         ((List<Map<String, Object>>) b.get("tasks")).get(1).put("deadline", "2027-05-31");
+        ((List<Map<String, Object>>) b.get("tasks")).get(1).put("earliestStart", "2026-12-01");
         given().contentType(ContentType.JSON).body(b).put("/api/scenarios/" + altId).then().statusCode(200);
 
         // A saves a change of its own, and adds a project: B keeps its values and gets the new project with A's.
@@ -183,6 +184,7 @@ class ScenarioApiTest {
         assertEquals("2027-06-30", synced.getString("projects[1].deadline"));
         assertEquals("2026-11-02", synced.getString("projects[0].earliestStart"));
         assertEquals("2027-05-31", synced.getString("tasks[1].deadline"));
+        assertEquals("2026-12-01", synced.getString("tasks[1].earliestStart"));
         assertEquals("Changed in A", synced.getString("tasks[0].name"));
         assertEquals(4, synced.getInt("projects.find { it.key == '" + added + "' }.priority"));
         assertEquals("2027-09-30", synced.getString("projects.find { it.key == '" + added + "' }.deadline"));
@@ -198,7 +200,8 @@ class ScenarioApiTest {
         JsonPath reset = given().post("/api/scenarios/" + id + "/alternatives/" + altId + "/reset").then().statusCode(200)
                 .extract().jsonPath();
         JsonPath base = given().get("/api/scenarios/" + id).then().statusCode(200).extract().jsonPath();
-        for (String field : List.of("projects.priority", "projects.deadline", "projects.earliestStart", "tasks.deadline")) {
+        for (String field : List.of("projects.priority", "projects.deadline", "projects.earliestStart", "tasks.deadline",
+                "tasks.earliestStart")) {
             assertEquals(base.getList(field), reset.getList(field), field);
         }
     }
@@ -418,6 +421,40 @@ class ScenarioApiTest {
             Thread.sleep(1000);
         }
         return run;
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void doneTasksAreNotPlannedInThePlanOrItsScenarios() throws InterruptedException {
+        JsonPath src = sample();
+        String id = src.getString("id");
+        String altId = newAlternative(id).getString("id");
+
+        // A marks its first task done; B can't undo that.
+        Map<String, Object> a = src.getMap("");
+        ((List<Map<String, Object>>) a.get("tasks")).get(0).put("done", true);
+        given().contentType(ContentType.JSON).body(a).put("/api/scenarios/" + id).then().statusCode(200);
+        JsonPath b = firstAlternative(id);
+        assertTrue(b.getBoolean("tasks[0].done"));
+        Map<String, Object> bDoc = b.getMap("");
+        ((List<Map<String, Object>>) bDoc.get("tasks")).get(0).put("done", false);
+        given().contentType(ContentType.JSON).body(bDoc).put("/api/scenarios/" + altId).then().statusCode(200);
+        assertTrue(firstAlternative(id).getBoolean("tasks[0].done"));
+
+        // Neither plans it, and every other task still is.
+        String doneId = src.getString("tasks[0].id");
+        JsonPath run = solved(id, null);
+        assertEquals("DONE", run.getString("run.status"));
+        assertEquals(src.getList("tasks").size() - 1, run.getList("result.tasks").size());
+        assertFalse(run.getList("result.tasks.taskId").contains(doneId));
+        assertEquals(0, run.getInt("result.unfinishedTasks"));
+        assertEquals(src.getList("tasks").size() - 1, solved(altId, null).getList("result.tasks").size());
+
+        // Saved as a new plan, B keeps the task, still done.
+        JsonPath copy = given().contentType(ContentType.JSON).body("{}").post("/api/scenarios/" + id + "/alternatives/" + altId + "/copy")
+                .then().statusCode(200).extract().jsonPath();
+        assertEquals(src.getList("tasks").size(), copy.getList("tasks").size());
+        assertTrue(copy.getBoolean("tasks[0].done"));
     }
 
     @Test

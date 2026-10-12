@@ -90,6 +90,9 @@ public final class ProblemBuilder {
             taskProject[t] = pr;
             LocalDate es = projects.get(pr).earliestStart();
             earliest[t] = es == null ? 0 : cal.indexOnOrAfter(es);
+            if (task.earliestStart() != null) {
+                earliest[t] = Math.max(earliest[t], cal.indexOnOrAfter(task.earliestStart()));
+            }
             if (task.deadline() != null) {
                 taskHasDeadline[t] = true;
                 taskDeadlineDay[t] = cal.indexOnOrBefore(task.deadline());

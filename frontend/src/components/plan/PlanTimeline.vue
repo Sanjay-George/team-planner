@@ -519,12 +519,13 @@ function segParts(s: Seg) {
 function readyText(r: Readiness) {
   const when = formatDate(r.ready)
   if (r.because.kind === 'after') return `${when}, when ${names(r.because.names)} ${r.because.names.length === 1 ? 'is' : 'are'} done`
-  if (r.because.kind === 'notBefore') return `${when}, the project's "not before" date`
+  if (r.because.kind === 'notBefore') return `${when}, the ${r.because.of}'s "not before" date`
   return `${when}, the plan start`
 }
 
 // ---- Focus: hovering a task only lights it and marks the tasks it waits for (←) and holds up (→); clicking a task
-// traces its whole chain and fades everything else, until Esc or a click on empty space. The same in every chart. ----
+// traces its whole chain and fades everything else, until Esc or a click on empty space. The same in every chart.
+// Tasks that are done aren't planned, so they link nothing. ----
 
 const selected = ref<string | null>(null)
 const hovered = ref<string | null>(null)
@@ -548,8 +549,8 @@ function linksOf(id: string, deep: boolean): Map<string, Link> {
       }
     }
   }
-  walk(t => docTaskA(t)?.dependsOn ?? [], 'before')
-  walk(t => props.doc.tasks.filter(x => x.dependsOn.includes(t)).map(x => x.id), 'after')
+  walk(t => (docTaskA(t)?.dependsOn ?? []).filter(x => !docTaskA(x)?.done), 'before')
+  walk(t => props.doc.tasks.filter(x => !x.done && x.dependsOn.includes(t)).map(x => x.id), 'after')
   return out
 }
 
@@ -623,8 +624,11 @@ function linkLines(taskKey: string): TipLine[] {
   const per = sides.value.map(s => {
     const t = s.docTaskByKey.get(taskKey)
     if (!t) return null
-    const name = (id: string) => s.doc.tasks.find(x => x.id === id)?.name || '?'
-    return { before: names(t.dependsOn.map(name)), after: names(s.doc.tasks.filter(x => x.dependsOn.includes(t.id)).map(x => x.name || '?')) }
+    const before = t.dependsOn.map(id => s.doc.tasks.find(x => x.id === id)).filter(x => !x?.done)
+    return {
+      before: names(before.map(x => x?.name || '?')),
+      after: names(s.doc.tasks.filter(x => !x.done && x.dependsOn.includes(t.id)).map(x => x.name || '?')),
+    }
   })
   const line = (label: string, icon: string, of: (p: { before: string; after: string }) => string): TipLine[] => {
     const v = per.map(p => (p ? of(p) : ''))
@@ -728,7 +732,7 @@ function compareTaskTip(e: MouseEvent, row: Extract<Row, { kind: 'task' }>): Tip
   const [ra, rb] = sides.value.map((s, si) => (row.tasks[si] ? s.ready.get(row.tasks[si]!.taskId) : undefined))
   if (ra && rb && ra.readyDay !== rb.readyDay) {
     const why = rb.because.kind === 'after' ? `In B, when ${names(rb.because.names)} ${rb.because.names.length === 1 ? 'is' : 'are'} done`
-      : rb.because.kind === 'notBefore' ? 'In B, the project\'s "not before" date' : 'In B, the plan start'
+      : rb.because.kind === 'notBefore' ? `In B, the ${rb.because.of}'s "not before" date` : 'In B, the plan start'
     lines.push({ label: 'Can start', text: `${short(ra.ready)} → ${short(rb.ready)}`, notes: [why] })
   }
   if (rb?.waited && rb.busyTeams.length) {
