@@ -134,7 +134,41 @@ function taskDiff(row: GridRow, col: GridColumn): Diff | undefined {
   return value(d) !== value(o) ? diff(numText(value(o))) : undefined
 }
 
-const tipOf = (f: (row: GridRow, col: GridColumn) => Diff | undefined) => (row: GridRow, col: GridColumn) => f(row, col)?.tip
+// Resets put a changed cell back to Base as it is now, which may differ from when the scenario was made.
+
+function resetGroup(row: GridRow, col: GridColumn) {
+  const g = groupById(row.id)
+  const o = g && base.value?.groups.get(g.key)
+  if (!o) return
+  if (col.key === 'name') g.name = o.name
+  if (col.key === 'capacity') g.capacity = o.capacity
+}
+
+function resetProject(row: GridRow, col: GridColumn) {
+  const p = projectById(row.id)
+  const o = p && base.value?.projects.get(p.key)
+  if (!o) return
+  if (col.key === IN_COL) p.excluded = false
+  else if (col.key === 'priority' || col.key === 'deadline' || col.key === 'earliestStart') Object.assign(p, { [col.key]: o[col.key] ?? null })
+}
+
+function resetTask(row: GridRow, col: GridColumn) {
+  const t = taskById.value.get(row.id)
+  const o = t && base.value?.tasks.get(t.key)
+  if (!t || !o) return
+  if (col.key === IN_COL) { t.excluded = false; return }
+  if (col.key === 'deadline' || col.key === 'earliestStart') { t[col.key] = o[col.key] ?? null; return }
+  const c = parseCol(col.key)
+  if (!c || !base.value!.groups.has(c.group.key)) return
+  const od = demandIn(base.value!, t.key, c.group.key)
+  const d = t.demands.find(x => x.groupId === c.group.id)
+  if (!od) t.demands = t.demands.filter(x => x.groupId !== c.group.id)
+  else if (!d) t.demands.push({ groupId: c.group.id, effort: od.effort, people: od.people })
+  else if (c.kind === 'days') d.effort = od.effort
+  else d.people = od.people
+}
+
+const tipOf = (f:(row: GridRow, col: GridColumn) => Diff | undefined) => (row: GridRow, col: GridColumn) => f(row, col)?.tip
 const wasOf = (f: (row: GridRow, col: GridColumn) => Diff | undefined) => (row: GridRow, col: GridColumn) => f(row, col)?.was
 const allReadonly = () => true
 
@@ -600,7 +634,7 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
     <div class="inputs-top">
       <section class="ui-card">
         <header class="ui-card-head"><h3>Teams</h3></header>
-        <DataGrid ref="groupsGrid" :changed="base ? tipOf(groupDiff) : undefined" :base="base ? wasOf(groupDiff) : undefined"
+        <DataGrid ref="groupsGrid" :changed="base ? tipOf(groupDiff) : undefined" :base="base ? wasOf(groupDiff) : undefined" :reset="base ? resetGroup : undefined"
                   label="Teams" :columns="groupColumns" :rows="groupRows" :get="getGroup" :set="setGroup" :error="errorOf"
                   :readonly="readOnly ? allReadonly : undefined" :create="readOnly ? undefined : createGroup"
                   :remove="readOnly ? undefined : removeGroups" :move="readOnly ? undefined : moveGroups"
@@ -615,6 +649,7 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
         <DataGrid ref="projectsGrid" label="Projects" :columns="projectColumns" :rows="projectRows" :get="getProject"
                   :set="setProject" :error="errorOf" :readonly="projectReadonly"
                   :changed="base ? tipOf(projectDiff) : undefined" :base="base ? wasOf(projectDiff) : undefined"
+                  :reset="base ? resetProject : undefined"
                   :create="locked ? undefined : createProject" :remove="locked ? undefined : removeProjects"
                   :move="locked ? undefined : moveProjects" new-placeholder="Add a project" />
       </section>
@@ -648,6 +683,7 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
       <p v-else-if="onlyChanged && !taskRows.length" class="empty">No task differs from A.</p>
       <p v-else-if="hideDone && !taskRows.length" class="empty">Every task is done.</p>
       <DataGrid v-else ref="tasksGrid" :changed="base ? tipOf(taskDiff) : undefined" :base="base ? wasOf(taskDiff) : undefined"
+                :reset="base ? resetTask : undefined"
                 label="Tasks" :columns="taskColumns"
                 :rows="taskRows" :get="getTask" :set="setTask" :readonly="taskReadonly" :error="errorOf" :hint="taskHint"
                 :copy-text="depsText" :create="locked ? undefined : createTask" :remove="locked ? undefined : removeTasks"

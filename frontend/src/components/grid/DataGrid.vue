@@ -28,6 +28,8 @@ const props = defineProps<{
   changed?: (row: GridRow, col: GridColumn) => string | undefined
   /** In a changed cell, the value it had before, shown crossed out in front of the new one. */
   base?: (row: GridRow, col: GridColumn) => string | undefined
+  /** Puts a changed cell back to its baseline value; columns with changed cells then get a reset button. */
+  reset?: (row: GridRow, col: GridColumn) => void
   /** Clipboard text for 'custom' columns. */
   copyText?: (row: GridRow, col: GridColumn) => string
   /** Creates a row from a 'new' row with the typed name; returns the new row id. */
@@ -141,6 +143,18 @@ function cellClass(row: GridRow, ci: number) {
 }
 
 const wasOf = (row: GridRow, col: GridColumn) => (row.kind === 'data' ? props.base?.(row, col) : undefined)
+
+/** The rows shown (collapsed ones too) whose cell in a column is changed. */
+const changedRows = (col: GridColumn) =>
+  props.changed ? props.rows.filter(r => r.kind === 'data' && props.changed!(r, col)) : []
+const resettable = computed(() =>
+  new Set(props.reset ? props.columns.filter(c => changedRows(c).length).map(c => c.key) : []))
+
+function resetColumn(col: GridColumn) {
+  if (editing.value) commitEdit('none', true)
+  changedRows(col).forEach(r => props.reset!(r, col))
+  focusRoot()
+}
 
 function tipOf(row: GridRow, col: GridColumn) {
   const parts = [props.changed?.(row, col), props.hint?.(row, col)].filter(Boolean)
@@ -765,6 +779,16 @@ defineExpose<GridApi>({
             <i v-if="c.help" v-tooltip.top="c.help" class="pi pi-question-circle dg-help" />
           </th>
         </tr>
+        <tr v-if="resettable.size" class="dg-reset-row" :class="{ 'dg-third': hasGroups }">
+          <th v-for="c in columns" :key="c.key" :class="{ 'dg-sticky': c.sticky, 'dg-num': c.type === 'number', 'dg-center': c.type === 'check' }"
+              :style="stickyStyle(c)">
+            <button v-if="resettable.has(c.key)" v-tooltip.top="'Set this column back to Base'" type="button"
+                    class="dg-reset" @mousedown.stop @click="resetColumn(c)">
+              <i class="pi pi-replay" /> Reset
+            </button>
+          </th>
+          <th v-if="hasRowMenu" class="dg-actions" />
+        </tr>
       </thead>
       <tbody>
         <template v-for="row in visibleRows" :key="row.id">
@@ -896,6 +920,25 @@ thead th {
   user-select: none;
 }
 thead tr:nth-child(2) th { top: var(--dg-row); }
+thead tr.dg-third th { top: calc(2 * var(--dg-row)); }
+.dg-reset-row th { height: 28px; padding: 0 6px; text-transform: none; letter-spacing: normal; }
+.dg-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--side-b-ink);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.dg-reset .pi { font-size: 0.7rem; }
+.dg-reset:hover { background: var(--side-b-soft); }
+.dg-reset:focus-visible { outline: var(--focus); }
 th.dg-group { text-align: center; color: var(--p-text-color); font-weight: 600; }
 th.dg-sub { font-weight: 500; }
 .dg-help { font-size: 0.75rem; margin-left: 4px; opacity: 0.7; cursor: help; }
