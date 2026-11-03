@@ -7,7 +7,7 @@ import ai.timefold.solver.core.api.domain.common.PlanningId;
 import ai.timefold.solver.core.api.domain.entity.PlanningEntity;
 import ai.timefold.solver.core.api.domain.variable.PlanningListVariable;
 
-/** The single planning entity: the priority order in which tasks claim capacity. */
+/** The single planning entity: the priority order in which tasks and their extras claim people. */
 @PlanningEntity
 public class TaskSequence {
 

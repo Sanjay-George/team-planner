@@ -2,7 +2,7 @@ package ing.master.teamplanner.solver;
 
 import ai.timefold.solver.core.api.domain.common.PlanningId;
 
-/** A task as a planning value; {@code index} points into {@link SimModel} arrays. */
+/** An entry of the priority order as a planning value: a task or one of its extras (see {@link SimModel}). */
 public class PlanTask {
 
     @PlanningId

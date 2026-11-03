@@ -1,6 +1,7 @@
 package ing.master.teamplanner.solver;
 
 import static ing.master.teamplanner.solver.TestScenarios.d;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
@@ -21,13 +22,14 @@ class ScheduleSimulatorTest {
         return r.segments().stream().filter(x -> x.task() == task).toList();
     }
 
+    /** Simulates the tasks in {@code order}, each taking its maximum when people are free. */
     private static ScheduleSimulator.Result run(TestScenarios s, UUID... order) {
         SimModel m = ProblemBuilder.build(s.doc(), null).model();
         int[] idx = new int[order.length];
         for (int i = 0; i < order.length; i++) {
             idx[i] = s.index(order[i]);
         }
-        return ScheduleSimulator.simulate(m, idx, true);
+        return ScheduleSimulator.simulate(m, m.extrasAfterTasks(idx), true);
     }
 
     @Test
@@ -109,6 +111,58 @@ class ScheduleSimulatorTest {
         assertEquals(11, r.end()[s.index(two)]); // 20 × 1.2 / 2 = 12
         assertEquals(9, r.end()[s.index(three)]); // 20 × 1.4 / 3 = 9.3
         assertEquals(19, r.end()[s.index(serial)]); // 0% parallel: a second person adds nothing
+    }
+
+    @Test
+    void extraPersonGoesWhereTheOrderPutsIt() {
+        var s = new TestScenarios();
+        s.parallelPct = 80;
+        UUID dev = s.group("dev", "2");
+        UUID p = s.project("p", 1);
+        UUID a = s.task(p, "a", List.of(), d(dev, "10", "2"));
+        UUID b = s.task(p, "b", List.of(), d(dev, "10", "2"));
+        SimModel m = ProblemBuilder.build(s.doc(), null).model();
+        assertEquals(2, m.extraTask().length);
+
+        // a's extra right after a: a takes both devs (10 × 1.2 / 2 = 6 days), then b does.
+        var greedy = ScheduleSimulator.simulate(m, m.extrasAfterTasks(new int[] {0, 1}), false);
+        assertEquals(5, greedy.end()[s.index(a)]);
+        assertEquals(11, greedy.end()[s.index(b)]);
+        // Extras last: one dev each, both done in 10 days.
+        var spread = ScheduleSimulator.simulate(m, new int[] {0, 1, 2, 3}, false);
+        assertEquals(9, spread.end()[s.index(a)]);
+        assertEquals(9, spread.end()[s.index(b)]);
+    }
+
+    @Test
+    void extraPersonJoinsWhenNobodyElseNeedsThem() {
+        var s = new TestScenarios();
+        s.parallelPct = 80;
+        UUID dev = s.group("dev", "2");
+        UUID p = s.project("p", 1);
+        UUID a = s.task(p, "a", List.of(), d(dev, "2", "1"));
+        UUID b = s.task(p, "b", List.of(), d(dev, "10", "2"));
+        SimModel m = ProblemBuilder.build(s.doc(), null).model();
+
+        // b's extra is last, yet b gets the second dev as soon as a is done.
+        var r = ScheduleSimulator.simulate(m, new int[] {0, 1, 2}, true);
+        assertEquals(List.of(new Segment(1, 0, 0, 1, 1), new Segment(1, 0, 2, 6, 2)), segmentsOf(r, s.index(b)));
+    }
+
+    @Test
+    void warmStartKeepsWhereTheExtrasWere() {
+        var s = new TestScenarios();
+        UUID dev = s.group("dev", "4");
+        UUID p = s.project("p", 1);
+        s.task(p, "a", List.of(), d(dev, "10", "2"));
+        s.task(p, "b", List.of(), d(dev, "10", "2"));
+        var doc = s.doc();
+        var built = ProblemBuilder.build(doc, null);
+        // Enough devs for everyone: every placement plans the same, so the warm start's is kept.
+        int[] order = {3, 0, 1, 2};
+
+        var warm = ProblemBuilder.build(doc, built.orderKeys(order));
+        assertArrayEquals(order, warm.initialOrder());
     }
 
     @Test

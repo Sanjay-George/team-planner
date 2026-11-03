@@ -2,7 +2,6 @@ package ing.master.teamplanner.service;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -60,7 +59,7 @@ public class SolveService {
     public UUID solve(UUID scenarioId, SolveRequest request) {
         ScenarioDoc snapshot = scenarios.synced(scenarioId);
         // Warm starts match tasks by key, so an alternative can start from its original's plan.
-        List<UUID> warm = request != null && request.warmStartRunId() != null
+        List<String> warm = request != null && request.warmStartRunId() != null
                 ? taskOrderOf(request.warmStartRunId())
                 : null;
         ProblemBuilder.Built built = ProblemBuilder.build(snapshot, warm);
@@ -140,7 +139,7 @@ public class SolveService {
     private void finish(UUID runId, ProblemBuilder.Built built, int[] order) {
         try {
             PlanResult result = ResultBuilder.build(built, order);
-            List<UUID> keys = Arrays.stream(order).mapToObj(t -> built.doc().tasks().get(t).key()).toList();
+            List<String> keys = built.orderKeys(order);
             QuarkusTransaction.requiringNew().run(() -> {
                 SolveRun run = SolveRun.findById(runId);
                 run.status = SolveRun.DONE;
@@ -169,12 +168,12 @@ public class SolveService {
         });
     }
 
-    private List<UUID> taskOrderOf(UUID runId) {
+    private List<String> taskOrderOf(UUID runId) {
         String order = QuarkusTransaction.requiringNew().call(() -> {
             SolveRun run = SolveRun.findById(runId);
             return run == null ? null : run.taskOrder;
         });
-        return order == null ? null : read(order, new TypeReference<List<UUID>>() {
+        return order == null ? null : read(order, new TypeReference<List<String>>() {
         });
     }
 

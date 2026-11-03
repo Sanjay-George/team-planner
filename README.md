@@ -51,9 +51,11 @@ All host ports are overridable in `.env` (see `.env.example`). Defaults are deli
 ## How planning works
 
 - **Order, not dates** — Timefold searches over the order in which tasks claim team capacity.
-- **People** — whole people only. Each working day (Mon–Fri), a team's people go to the ready tasks in order, each
-  task taking up to its max people. A task starts with whoever is free and gets more as others finish; a task earlier
-  in the order takes people from later ones when it becomes ready. Teams start their part of a task independently.
+- **People** — whole people only. Each working day (Mon–Fri), a team's people go to the ready tasks in order. Max
+  people is an upper bound, not a target: each person beyond a task's first is its own entry in the order, so the
+  solver decides whether a task gets a second person before other tasks get their first. A task starts with whoever
+  is free and gets more as others finish; a task earlier in the order takes people from later ones when it becomes
+  ready. Teams start their part of a task independently.
 - **Parallel share** — person-days are what one person alone would need; only the parallel share of the work is
   split between people: `days = person-days × (p + people × (1 − p)) / people`, rounded up. At the default 80%,
   20 person-days with 2 people take 12 working days. Set the default next to the start date, or per task.

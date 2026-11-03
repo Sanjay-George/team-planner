@@ -3,7 +3,9 @@ package ing.master.teamplanner.service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -20,8 +22,11 @@ import ing.master.teamplanner.api.Dtos.HolidayDto;
 import ing.master.teamplanner.api.Dtos.ProjectDto;
 import ing.master.teamplanner.api.Dtos.ScenarioDoc;
 import ing.master.teamplanner.api.Dtos.TaskDto;
+import ai.timefold.solver.core.api.score.BendableScore;
+import ing.master.teamplanner.solver.PlanScoreCalculator;
 import ing.master.teamplanner.solver.PlanSolution;
 import ing.master.teamplanner.solver.PlanTask;
+import ing.master.teamplanner.solver.ScheduleSimulator;
 import ing.master.teamplanner.solver.SimModel;
 import ing.master.teamplanner.solver.TaskSequence;
 import ing.master.teamplanner.solver.WorkCalendar;
@@ -34,13 +39,34 @@ public final class ProblemBuilder {
         public int[] initialOrder() {
             return solution.orderIndices();
         }
+
+        /** Keys that survive copies and edits, for warm starts: the task key, or "taskKey/teamKey" for an extra. */
+        public List<String> orderKeys(int[] order) {
+            int n = model.taskCount();
+            List<String> keys = new ArrayList<>(order.length);
+            for (int entry : order) {
+                if (entry < n) {
+                    keys.add(doc.tasks().get(entry).key().toString());
+                } else {
+                    int e = entry - n;
+                    keys.add(doc.tasks().get(model.extraTask()[e]).key() + EXTRA_SEPARATOR
+                            + doc.groups().get(model.extraGroup()[e]).key());
+                }
+            }
+            return keys;
+        }
     }
+
+    private static final String EXTRA_SEPARATOR = "/";
 
     private ProblemBuilder() {
     }
 
-    /** Plans {@code doc} without what it leaves out; the result's tasks and projects are the ones left. */
-    public static Built build(ScenarioDoc full, List<UUID> warmStartTaskKeys) {
+    /**
+     * Plans {@code doc} without what it leaves out; the result's tasks and projects are the ones left.
+     * {@code warmStartKeys}: a previous run's {@link Built#orderKeys}, or null.
+     */
+    public static Built build(ScenarioDoc full, List<String> warmStartKeys) {
         ScenarioDoc doc = ScenarioService.inPlan(full);
         WorkCalendar cal = new WorkCalendar(doc.startDate(), holidayDates(doc.holidays()));
         List<GroupDto> groups = doc.groups();
@@ -116,16 +142,34 @@ public final class ProblemBuilder {
             succs[t] = succ.get(t).stream().mapToInt(Integer::intValue).toArray();
         }
 
+        List<Integer> extraTask = new ArrayList<>();
+        List<Integer> extraGroup = new ArrayList<>();
+        for (int t = 0; t < n; t++) {
+            for (int k = 0; k < g; k++) {
+                if (effort[t][k] <= 0) {
+                    continue;
+                }
+                for (int j = 1; j < Math.min(maxPeople[t][k], capacity[k]); j++) {
+                    extraTask.add(t);
+                    extraGroup.add(k);
+                }
+            }
+        }
+
         SimModel model = new SimModel(n, g, capacity, maxPeople, effort, parallelPct, preds, succs, earliest,
                 taskProject, taskDeadlineDay, taskHasDeadline, projectPriority, deadlineDay, hasDeadline,
-                SimModel.DEFAULT_HORIZON);
+                toArray(extraTask), toArray(extraGroup), SimModel.DEFAULT_HORIZON);
 
-        List<PlanTask> planTasks = new ArrayList<>(n);
+        List<PlanTask> planTasks = new ArrayList<>(model.orderSize());
         for (int t = 0; t < n; t++) {
             planTasks.add(new PlanTask(tasks.get(t).id().toString(), t));
         }
-        int[] order = initialOrder(model, warmStartTaskKeys, tasks);
-        List<PlanTask> sequence = new ArrayList<>(n);
+        for (int e = 0; e < extraTask.size(); e++) {
+            planTasks.add(new PlanTask(tasks.get(extraTask.get(e)).id() + EXTRA_SEPARATOR
+                    + groups.get(extraGroup.get(e)).id() + EXTRA_SEPARATOR + e, n + e));
+        }
+        int[] order = initialOrder(model, warmStartKeys, tasks, groups);
+        List<PlanTask> sequence = new ArrayList<>(order.length);
         for (int t : order) {
             sequence.add(planTasks.get(t));
         }
@@ -134,8 +178,95 @@ public final class ProblemBuilder {
         return new Built(doc, cal, model, solution);
     }
 
+    /**
+     * The best start of: each task's extras right after it (every task takes its maximum), all extras last (tasks take
+     * one person each before any takes a second), and where the warm start had them.
+     */
+    static int[] initialOrder(SimModel m, List<String> warmKeys, List<TaskDto> tasks, List<GroupDto> groups) {
+        List<String> warm = warmKeys == null ? List.of() : warmKeys;
+        List<UUID> warmTasks = warm.stream().filter(key -> !key.contains(EXTRA_SEPARATOR)).map(UUID::fromString)
+                .toList();
+        int[] taskOrder = taskOrder(m, warmTasks, tasks);
+
+        int n = m.taskCount();
+        int extras = m.extraTask().length;
+        List<int[]> candidates = new ArrayList<>();
+        if (warm.size() > warmTasks.size()) {
+            candidates.add(warmExtras(m, taskOrder, warm, tasks, groups));
+        }
+        candidates.add(m.extrasAfterTasks(taskOrder));
+        if (extras > 0) {
+            int[] last = Arrays.copyOf(taskOrder, n + extras);
+            for (int e = 0; e < extras; e++) {
+                last[n + e] = n + e;
+            }
+            candidates.add(last);
+        }
+        int[] best = null;
+        BendableScore bestScore = null;
+        for (int[] order : candidates) {
+            BendableScore score = PlanScoreCalculator.score(m, ScheduleSimulator.simulate(m, order, false));
+            if (bestScore == null || score.compareTo(bestScore) > 0) {
+                best = order;
+                bestScore = score;
+            }
+        }
+        return best;
+    }
+
+    /** Extras after the task they followed in the warm start; the ones it didn't have right after their own task. */
+    private static int[] warmExtras(SimModel m, int[] taskOrder, List<String> warm, List<TaskDto> tasks,
+                                    List<GroupDto> groups) {
+        int n = m.taskCount();
+        int extras = m.extraTask().length;
+        Map<String, ArrayDeque<Integer>> byKey = new HashMap<>();
+        for (int e = 0; e < extras; e++) {
+            String key = tasks.get(m.extraTask()[e]).key() + EXTRA_SEPARATOR + groups.get(m.extraGroup()[e]).key();
+            byKey.computeIfAbsent(key, x -> new ArrayDeque<>()).add(n + e);
+        }
+        Map<String, Integer> taskByKey = new HashMap<>();
+        for (int t = 0; t < n; t++) {
+            taskByKey.put(tasks.get(t).key().toString(), t);
+        }
+        // after.get(0): before every task; after.get(t + 1): right after task t.
+        List<List<Integer>> after = new ArrayList<>();
+        for (int i = 0; i <= n; i++) {
+            after.add(new ArrayList<>());
+        }
+        boolean[] placed = new boolean[extras];
+        int anchor = -1;
+        for (String key : warm) {
+            if (!key.contains(EXTRA_SEPARATOR)) {
+                anchor = taskByKey.getOrDefault(key, anchor);
+                continue;
+            }
+            Integer entry = byKey.getOrDefault(key, new ArrayDeque<>()).poll();
+            if (entry != null) {
+                after.get(anchor + 1).add(entry);
+                placed[entry - n] = true;
+            }
+        }
+        for (int e = 0; e < extras; e++) {
+            if (!placed[e]) {
+                after.get(m.extraTask()[e] + 1).add(n + e);
+            }
+        }
+        int[] order = new int[n + extras];
+        int i = 0;
+        for (int entry : after.get(0)) {
+            order[i++] = entry;
+        }
+        for (int t : taskOrder) {
+            order[i++] = t;
+            for (int entry : after.get(t + 1)) {
+                order[i++] = entry;
+            }
+        }
+        return order;
+    }
+
     /** Topological order by (priority, project position, task position), optionally seeded by a previous order. */
-    static int[] initialOrder(SimModel m, List<UUID> warmKeys, List<TaskDto> tasks) {
+    static int[] taskOrder(SimModel m, List<UUID> warmKeys, List<TaskDto> tasks) {
         int n = m.taskCount();
         Comparator<Integer> rank = Comparator.<Integer>comparingInt(t -> m.projectPriority()[m.taskProject()[t]])
                 .thenComparingInt(t -> m.taskProject()[t])
@@ -212,6 +343,10 @@ public final class ProblemBuilder {
     /** Whole people (validated); null counts as nobody. */
     static int people(BigDecimal value) {
         return value == null ? 0 : value.setScale(0, RoundingMode.HALF_UP).intValueExact();
+    }
+
+    private static int[] toArray(List<Integer> values) {
+        return values.stream().mapToInt(Integer::intValue).toArray();
     }
 
     private static <T> Map<T, Integer> indexBy(List<T> ids) {

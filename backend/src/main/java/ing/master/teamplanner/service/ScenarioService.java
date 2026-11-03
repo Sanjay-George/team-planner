@@ -364,7 +364,7 @@ public class ScenarioService {
         run.scenarioId = to.id;
         run.status = SolveRun.DONE;
         run.inputSnapshot = withIdsOf(done.inputSnapshot, remap);
-        run.taskOrder = done.taskOrder; // task keys, the same in the copy
+        run.taskOrder = done.taskOrder; // task and team keys, the same in the copy
         run.score = done.score;
         run.result = withIdsOf(done.result, remap);
         run.startedAt = to.updatedAt;

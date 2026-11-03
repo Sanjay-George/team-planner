@@ -70,6 +70,27 @@ class PlanSolverTest {
     }
 
     @Test
+    void maxPeopleIsAnUpperBoundNotATarget() {
+        var s = new TestScenarios();
+        s.parallelPct = 80;
+        UUID dev = s.group("dev", "2");
+        UUID po = s.group("po", "1");
+        UUID p1 = s.project("p1", 1);
+        UUID spec = s.task(p1, "spec", List.of(), d(po, "10", "1"));
+        s.task(p1, "build", List.of(spec), d(dev, "20", "2"));
+        UUID p3 = s.project("p3", 3);
+        s.task(p3, "x", List.of(), d(dev, "10", "2"));
+        s.task(p3, "y", List.of(), d(dev, "10", "2"));
+
+        var r = simulate(solve(ProblemBuilder.build(s.doc(), null).solution()));
+
+        // While the spec is written, one dev each on x and y gets p3 done in 10 days; both devs on x first would
+        // leave y half done when build takes them. p1 doesn't move either way.
+        assertEquals(21, r.projectFinish()[0]);
+        assertEquals(9, r.projectFinish()[1]);
+    }
+
+    @Test
     void deadlineOutranksPriority() {
         var s = new TestScenarios();
         UUID dev = s.group("dev", "1");

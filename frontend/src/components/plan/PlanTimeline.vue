@@ -304,6 +304,32 @@ function gapsOf(side: Side, segs: Seg[], readyDay: number | null): Gap[] {
   return out
 }
 
+/**
+ * A task's bar in the overlay, all teams on one line: pieces where any team works, waits where none does, and the
+ * holiday breaks.
+ */
+function overlayBar(side: Side, task: TaskResult | null | undefined) {
+  const runs: { from: string; to: string; fromDay: number; toDay: number; next?: string }[] = []
+  for (const a of [...(task?.allocations ?? [])].sort((p, q) => p.fromDay - q.fromDay)) {
+    const last = runs[runs.length - 1]
+    if (last && a.fromDay <= last.toDay + 1) {
+      if (a.toDay > last.toDay) { last.to = a.to; last.toDay = a.toDay }
+    } else {
+      runs.push({ from: a.from, to: a.to, fromDay: a.fromDay, toDay: a.toDay })
+    }
+  }
+  linkNext(runs)
+  const pieces: { left: number; width: number }[] = []
+  const breaks: { left: number; width: number }[] = []
+  for (const r of runs) {
+    const c = cut(x(r.from), segEnd(r))
+    pieces.push(...c.pieces)
+    breaks.push(...c.breaks)
+  }
+  const waits = gapsOf(side, runs.map(r => ({ ...r, people: 0 })), null).flatMap(g => g.pieces)
+  return { pieces, breaks, waits }
+}
+
 /** One side's part of a team lane; null when the team doesn't exist on that side. */
 interface SubLane { groupId: string; segs: Seg[]; gaps: Gap[] }
 interface TeamLane { key: string; name: string; subs: (SubLane | null)[] }
@@ -1475,9 +1501,16 @@ defineExpose({ showLoad })
                 <template v-else>
                   <div v-if="spanOf(row.tasks[0]?.start, row.tasks[0]?.end)" class="ghost"
                        :style="{ left: `${spanOf(row.tasks[0]?.start, row.tasks[0]?.end)!.left}px`, width: `${spanOf(row.tasks[0]?.start, row.tasks[0]?.end)!.width}px` }" />
-                  <div v-if="spanOf(row.tasks[1]?.start, row.tasks[1]?.end)" class="sum hit" @click="pick(row.id)"
-                       :style="{ left: `${spanOf(row.tasks[1]?.start, row.tasks[1]?.end)!.left}px`, width: `${spanOf(row.tasks[1]?.start, row.tasks[1]?.end)!.width}px`,
-                                 top: '10px', height: '10px', background: row.color }" />
+                  <div v-if="row.tasks[1]" class="lane" style="top: 10px; height: 10px">
+                    <template v-for="bar in [overlayBar(sides[1], row.tasks[1])]" :key="0">
+                      <i v-for="(p, pi) in bar.waits" :key="`w${pi}`" class="wait"
+                         :style="{ left: `${p.left}px`, width: `${p.width}px`, '--c': row.color }" />
+                      <i v-for="(b, bi) in bar.breaks" :key="`b${bi}`" class="seg-break"
+                         :style="{ left: `${b.left}px`, width: `${b.width}px`, '--c': row.color }" />
+                      <i v-for="(p, pi) in bar.pieces" :key="pi" class="seg hit" @click="pick(row.id)"
+                         :style="{ left: `${p.left}px`, width: `${p.width}px`, background: row.color }" />
+                    </template>
+                  </div>
                 </template>
                 <span v-for="d in taskDeadlines(row)" :key="d.date" class="diamond small" :class="{ late: d.late, soft: d.soft }"
                       :style="{ left: `${xEnd(d.date)}px` }" />

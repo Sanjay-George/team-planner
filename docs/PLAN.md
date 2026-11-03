@@ -131,7 +131,7 @@ flowchart LR
 - **Measured speed** — ~113,000 move evaluations/s on the 15-task sample; ~1,000–2,000/s at 300 tasks. At 300 tasks the old 3 s cut-off stopped after ~2,600 steps; with 30 s it used the full limit and still improved (P1 −209 → −191).
 
 **Simulator** (`ScheduleSimulator`, pure Java)
-- **Whole people, moving by priority** — on each working day, every team's people go to the ready tasks in order, each task taking up to its max people. Nobody sits idle while a ready task could use them. When a task earlier in the order becomes ready, it takes people from later ones (as at the next stand-up).
+- **Whole people, moving by priority** — on each working day, every team's people go to the ready tasks in order. Max people is an upper bound, not a target: each person beyond a task's first is its own entry in the order (an "extra"), so the solver decides whether a task gets its second person before other tasks get their first (user, 2026-10-12: max 2 must never plan worse than max 1). Nobody sits idle while a ready task could use them. When a task earlier in the order becomes ready, it takes people from later ones (as at the next stand-up).
 - **Teams start independently** — each team starts its part as soon as someone is free; the task ends when the last part ends.
 - **Parallel share** (Amdahl's law) — with parallel share `p` (scenario default 80%, or the task's own), `c` people do `c / (p + c × (1 − p))` person-days per working day, so `days = ⌈person-days × (p + c × (1 − p)) / c⌉`. At 80%, 20 person-days with 2 people take 12 days and use 24 person-days of team time.
 - **Events** — allocation only changes when a task finishes or becomes ready, so the loop jumps between events.

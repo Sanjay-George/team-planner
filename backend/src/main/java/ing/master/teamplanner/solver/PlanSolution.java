@@ -59,7 +59,7 @@ public class PlanSolution {
         this.score = score;
     }
 
-    /** Task indices in sequence order; tasks not (yet) in the sequence are appended. */
+    /** Order entries in sequence order; entries not (yet) in the sequence are appended. */
     public int[] orderIndices() {
         int n = tasks.size();
         int[] order = new int[n];

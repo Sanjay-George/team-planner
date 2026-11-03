@@ -5,11 +5,13 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Turns a task priority order into a schedule. On each working day, every team's people go to the ready tasks in
- * order, each task taking up to its maximum in whole people. People move as soon as something changes: when a task
- * finishes, they pick up the next one; when a task earlier in the order becomes ready, it takes them from later ones.
- * Teams start their part of a task independently. Allocation stays constant between those events, so the loop jumps
- * from event to event.
+ * Turns a priority order into a schedule. On each working day, every team's people go to the ready tasks in order,
+ * in whole people: a task's own entry gives it one person of each team it needs, and each of its extra entries (see
+ * {@link SimModel}) one more of that team, up to the task's maximum. Where the extras sit in the order decides whether a
+ * task gets its second person before other tasks get their first. People move as soon as something changes: when a
+ * task finishes, they pick up the next one; when a task earlier in the order becomes ready, it takes them from later
+ * ones. Teams start their part of a task independently. Allocation stays constant between those events, so the loop
+ * jumps from event to event.
  */
 public final class ScheduleSimulator {
 
@@ -52,9 +54,8 @@ public final class ScheduleSimulator {
         }
 
         int[] free = new int[g];
-        int[] allocTask = new int[n * g];
-        int[] allocGroup = new int[n * g];
-        int[] allocPeople = new int[n * g];
+        int[] staff = new int[n * g];
+        int[] allocPart = new int[n * g];
         double[] allocRate = new double[n * g];
 
         int day = 0;
@@ -64,7 +65,7 @@ public final class ScheduleSimulator {
             while (changed) {
                 changed = false;
                 for (int t : order) {
-                    if (!done[t] && pendingPreds[t] == 0 && ready[t] <= day && isDone(rem[t])) {
+                    if (t < n && !done[t] && pendingPreds[t] == 0 && ready[t] <= day && isDone(rem[t])) {
                         if (start[t] < 0) {
                             start[t] = day;
                         }
@@ -82,7 +83,8 @@ public final class ScheduleSimulator {
             int allocCount = 0;
             long span = Long.MAX_VALUE;
             int nextReady = Integer.MAX_VALUE;
-            for (int t : order) {
+            for (int entry : order) {
+                int t = entry < n ? entry : m.extraTask()[entry - n];
                 if (done[t] || pendingPreds[t] > 0) {
                     continue;
                 }
@@ -90,24 +92,28 @@ public final class ScheduleSimulator {
                     nextReady = Math.min(nextReady, ready[t]);
                     continue;
                 }
-                for (int k = 0; k < g; k++) {
-                    double r = rem[t][k];
-                    int people = Math.min(m.maxPeople()[t][k], free[k]);
-                    if (r <= EPS || people <= 0) {
+                // The task's own entry: one person of each team; an extra: one more of its team.
+                int from = entry < n ? 0 : m.extraGroup()[entry - n];
+                int to = entry < n ? g : from + 1;
+                for (int k = from; k < to; k++) {
+                    int part = t * g + k;
+                    if (rem[t][k] <= EPS || free[k] <= 0 || staff[part] >= m.maxPeople()[t][k]) {
                         continue;
                     }
-                    free[k] -= people;
-                    double rate = SimModel.rate(people, m.parallelPct()[t]);
-                    allocTask[allocCount] = t;
-                    allocGroup[allocCount] = k;
-                    allocPeople[allocCount] = people;
-                    allocRate[allocCount] = rate;
-                    allocCount++;
-                    span = Math.min(span, (long) Math.ceil((r - EPS) / rate));
+                    if (staff[part] == 0) {
+                        allocPart[allocCount++] = part;
+                    }
+                    staff[part]++;
+                    free[k]--;
                     if (start[t] < 0) {
                         start[t] = day;
                     }
                 }
+            }
+            for (int i = 0; i < allocCount; i++) {
+                int part = allocPart[i];
+                allocRate[i] = SimModel.rate(staff[part], m.parallelPct()[part / g]);
+                span = Math.min(span, (long) Math.ceil((rem[part / g][part % g] - EPS) / allocRate[i]));
             }
 
             if (allocCount == 0) {
@@ -124,19 +130,21 @@ public final class ScheduleSimulator {
             }
             int length = (int) steps;
             for (int i = 0; i < allocCount; i++) {
-                int t = allocTask[i];
-                int k = allocGroup[i];
+                int part = allocPart[i];
+                int t = part / g;
+                int k = part % g;
                 rem[t][k] -= allocRate[i] * length;
                 if (rem[t][k] <= EPS) {
                     rem[t][k] = 0;
                 }
                 if (recordSegments) {
-                    record(segments, lastSegment, t * g + k, new Segment(t, k, day, day + length - 1, allocPeople[i]));
+                    record(segments, lastSegment, part, new Segment(t, k, day, day + length - 1, staff[part]));
                 }
+                staff[part] = 0;
             }
             day += length;
             for (int i = 0; i < allocCount; i++) {
-                int t = allocTask[i];
+                int t = allocPart[i] / g;
                 if (!done[t] && isDone(rem[t])) {
                     complete(m, t, day - 1, done, end, pendingPreds, ready);
                     doneCount++;
