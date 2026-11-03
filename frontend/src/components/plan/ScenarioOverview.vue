@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { PlanResult, RunDetail, ScenarioDoc } from '../../api'
 import { changeList } from '../../lib/alternative'
 import { formatDate } from '../../lib/format'
+import { groupSizes, sameChanges, sizeOnDay, sizeRange } from '../../lib/teamSize'
 import type { PlanStatus } from '../shell/StepBar.vue'
 import ChangeTag from './ChangeTag.vue'
 import { DAY_MS, utc } from './insights'
@@ -104,17 +105,18 @@ const teams = computed(() => {
 /** One day scale for every curve: up to the last plan's last working day. */
 const horizon = computed(() => Math.max(1, ...plans.value.flatMap(p => p.result?.tasks.map(t => (t.endDay ?? 0) + 1) ?? [])))
 
-function spark(r: PlanResult, key: string, capacity: number) {
+function spark(r: PlanResult, key: string) {
   const g = r.groups.find(x => x.groupKey === key)
   if (!g) return ''
   const h = horizon.value
   const busy = new Array<number>(BUCKETS).fill(0)
+  const size = new Array<number>(BUCKETS).fill(0)
   for (const s of g.load) {
     for (let day = s.fromDay; day <= Math.min(s.toDay, h - 1); day++) busy[Math.floor((day / h) * BUCKETS)] += s.people
   }
-  const perBucket = h / BUCKETS
+  for (let day = 0; day < h; day++) size[Math.floor((day / h) * BUCKETS)] += sizeOnDay(g, day)
   const pts = busy.map((v, i) => {
-    const share = Math.min(1, v / perBucket / capacity)
+    const share = size[i] > 0 ? Math.min(1, v / size[i]) : 0
     return `${((i / (BUCKETS - 1)) * SPARK_W).toFixed(1)},${(SPARK_H - share * (SPARK_H - 1)).toFixed(1)}`
   }).join(' ')
   return pts
@@ -122,13 +124,15 @@ function spark(r: PlanResult, key: string, capacity: number) {
 
 function loadCell(p: (typeof plans.value)[number], key: string) {
   const g = p.doc.groups.find(x => x.key === key)
-  if (!g || !(g.capacity > 0) || !p.result) return null
-  const was = props.base.doc.groups.find(x => x.key === key)?.capacity ?? 0
-  const resized = p.slot && was !== g.capacity ? `${was} → ${g.capacity}` : null
+  if (!g || !(Math.max(...groupSizes(g)) > 0) || !p.result) return null
+  const o = props.base.doc.groups.find(x => x.key === key)
+  const was = o ? sizeRange(groupSizes(o)) : '0', now = sizeRange(groupSizes(g))
+  const moved = o?.capacity !== g.capacity || !sameChanges(o?.changes, g.changes)
+  const resized = !p.slot ? null : was !== now ? `${was} → ${now}` : moved ? `${now}, other dates` : null
   const share = teamShare(p.result, key)
   const baseShare = a.value ? teamShare(a.value, key) : null
   const change = p.slot && share !== null && baseShare !== null ? Math.round(share * 100) - Math.round(baseShare * 100) : null
-  return { resized, share, pts: spark(p.result, key, g.capacity), change }
+  return { resized, share, pts: spark(p.result, key), change }
 }
 </script>
 

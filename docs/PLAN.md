@@ -23,13 +23,14 @@ flowchart LR
 | **M2.2: what-if rework** | Done | Done before M2.1, at the user's request |
 | **M2.4: multiple scenarios** | Built, in review | Up to three scenarios per plan as tabs, each against Base, and an Overview from two on (2026-10-04); raised to five (2026-10-05). Mockup: `docs/design/scenarios-mockup.html` |
 | **M2.3: UI redesign** | Built, in review | All seven steps built on 2026-10-03, with a shadcn-style theme on PrimeVue in the brand palette (navy primary, orange accent, slate greys; all from `tokens.ts`). The user checks it in the browser. Spec: `docs/UI-REDESIGN.md` |
-| **M3: prod + sharing** | Later | Prod image, SSO, dated team sizes, parked items |
+| **M3: prod + sharing** | Later | Prod image, SSO, parked items |
+| **Dated team sizes** | Built, in review | Size changes per team (2026-11-03), done ahead of M3 at the user's request, with a setup cleanup: compact task-team columns, no shading on max people before effort, Teams sized to their columns |
 
 **Next up** — the user reviews M2.3 in the browser. Then the two open questions in `docs/UI-REDESIGN.md` (By team view in Compare, summary storage for home).
 
 **Resume in a new session**
 - **Start** — `docker compose --profile dev up`, then open http://localhost:55173 (API on :58080).
-- **Tests** — `docker compose run --rm --no-deps -T backend-dev mvn -B -DbuildDir=target-test test` (33 tests).
+- **Tests** — `docker compose run --rm --no-deps -T backend-dev mvn -B -DbuildDir=target-test test` (45 tests).
 - **Frontend checks** — `docker compose exec frontend-dev sh -c 'npx vue-tsc --noEmit && npx vite build --outDir /tmp/dist-check'`.
 - **Read** this file, then `README.md`. Code entry points:
   - `backend/.../solver/ScheduleSimulator.java` (staffing rule), `PlanScoreCalculator.java` (score)
@@ -134,7 +135,7 @@ flowchart LR
 - **Whole people, moving by priority** — on each working day, every team's people go to the ready tasks in order. Max people is an upper bound, not a target: each person beyond a task's first is its own entry in the order (an "extra"), so the solver decides whether a task gets its second person before other tasks get their first (user, 2026-10-12: max 2 must never plan worse than max 1). Nobody sits idle while a ready task could use them. When a task earlier in the order becomes ready, it takes people from later ones (as at the next stand-up).
 - **Teams start independently** — each team starts its part as soon as someone is free; the task ends when the last part ends.
 - **Parallel share** (Amdahl's law) — with parallel share `p` (scenario default 80%, or the task's own), `c` people do `c / (p + c × (1 − p))` person-days per working day, so `days = ⌈person-days × (p + c × (1 − p)) / c⌉`. At 80%, 20 person-days with 2 people take 12 days and use 24 person-days of team time.
-- **Events** — allocation only changes when a task finishes or becomes ready, so the loop jumps between events.
+- **Events** — allocation only changes when a task finishes or becomes ready, or a team grows or shrinks, so the loop jumps between events. A team without people waits for its next size change instead of giving up.
 - **Dependencies** — a successor starts the next working day at the earliest; successors of unplanned work stay unplanned.
 - **Horizon** — 1,300 working days (~5 years); unfinished tasks get a hard penalty.
 - **Rejected rules** — fractional sharing (M1: "0.3 → 0.9 → 1.2 people" can't be staffed) and fixed crews (a task waited for its whole crew, leaving people idle while work was ready).
@@ -177,7 +178,7 @@ erDiagram
 - **Effort is remaining effort** — `start_date` is "today"; re-plan by updating remaining person-days. No progress tracking.
 - **Done tasks stay in the plan** (`V10__task_done_not_before.sql`) — a task marked done isn't planned and tasks that wait for it no longer wait (`ScenarioService.inPlan`), so finished work needn't be deleted. Set on the plan only; scenarios follow it, and a scenario saved as a new plan keeps them done. A task's own `earliest_start` ("not before") works like the project's, the later one wins; scenarios can change it.
 - **`key`** — copied on copy and alternative, so plans and inputs are matched across scenarios.
-- **Validation on save** (`ScenarioValidator`, mirrored in `lib/validate.ts`) — dependencies form a DAG within the scenario (400 with the cycle); person-days ≥ 0 with at most 2 decimals; team size and max people whole, max people between 1 and the team size; priority 1..5; parallel share 0..100.
+- **Validation on save** (`ScenarioValidator`, mirrored in `lib/validate.ts`) — dependencies form a DAG within the scenario (400 with the cycle); person-days ≥ 0 with at most 2 decimals; team size and max people whole, max people 1 or more (more than the team is fine: a task gets whoever is free); each team's size changes have a date, at most one per day, and a whole size ≥ 0; priority 1..5; parallel share 0..100.
 - **Saving rewrites the children** — a whole-document PUT deletes and re-inserts groups, projects and tasks with the client's ids, so ids stay stable. Revisit when a table first references `task` or `project` (it would be wiped by `ON DELETE CASCADE`).
 - **Alternatives** — `what_if_of` (name kept from the first version) is `ON DELETE CASCADE`; `slot` (1–3) is unique per plan (`V8__scenarios.sql`); alternatives are hidden from the scenario list.
 - **Stale runs** — flagged in the API when `scenario.updated_at > run.started_at`.
@@ -235,7 +236,7 @@ flowchart TD
     S3 --> S4[M2 step 4<br/>onboarding, live progress]
     S4 --> G2{{M2 gate<br/>plan a real portfolio}}
     G2 --> M21[M2.1<br/>review fixes]
-    M21 --> M3[M3<br/>prod, SSO, dated team sizes]
+    M21 --> M3[M3<br/>prod, SSO]
 ```
 
 **Done** — M1 (Docker env, schema, simulator, Timefold, REST API, plain UI); M2 steps 1–2 (theme, app shell, spreadsheet inputs, autosave), feedback rounds 1–3 (task deadlines, moving tasks, plain wording, custom timeline, 16 px text, team lanes, collapsible sidebar, compact header), step 5 (whole people + parallel share); M2.2 (what-if copy and plan compare). Details are in the git history.
@@ -281,7 +282,6 @@ From the 2026-10-02 review. #2, #6, #8–#11 are resolved and no longer listed.
 
 - **Prod image + quick start** — finish the multi-stage `Dockerfile` (`node:24-alpine` build → Maven package with the bundle in `META-INF/resources` → `eclipse-temurin:21-jre-alpine`), `app` service, healthcheck. A cold build takes 10+ minutes on this network, so publishing to GHCR (quick start becomes a pull) is the likely route to two minutes.
 - **Shared company server behind SSO** — login proxy in front of the app; no in-app users.
-- **Team size changes over time** — dated changes per team (hire from X, leave from Y to Z).
 - **Part-time calendars, team leave, PDF export** — see Scope.
 
 ---
@@ -300,8 +300,8 @@ From the 2026-10-02 review. #2, #6, #8–#11 are resolved and no longer listed.
 | Paste with a column-mapping preview | Deferred | Basic paste onto "Add a task" covers the common case; add if the gate shows a need |
 | More than one scenario per plan, comparing two arbitrary plans | Deferred | YAGNI until asked; "Reset" covers the common case |
 | Holidays | Done (2026-10-03) | Per plan, entered by hand as date ranges (e.g. Christmas week); `WorkCalendar` skips them like weekends, so the simulator and score are unchanged. B uses A's. No country presets: only long breaks matter to the plan (user) |
-| Team leave, part-time calendars | M3 | Needs team size per day in the simulator; goes with dated team sizes |
-| Team size changes over time | M3 | Constant team sizes until then |
+| Team leave, part-time calendars | M3 | The simulator has team size per day now (dated team sizes); leave can build on it |
+| Team size changes over time | Done (2026-11-03) | Per team, "size N from date" (`resource_group.size_changes`, JSON like holidays), absolute rather than +1/−1 so edits never shift later dates. The simulator stops at each change and hands everyone out again; extras go up to the team's largest size. No ramp-up for new people |
 | Auth, roles | M3 | SSO via a login proxy |
 | PDF / image export | M3 | Screenshots suffice for now |
 

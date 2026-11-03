@@ -1,4 +1,5 @@
 import type { Group, Project, ScenarioDoc, Task } from '../api'
+import { groupSizes, sameChanges, sizeRange } from './teamSize'
 
 /**
  * A plan seen from its alternative B. Rows are matched by key: B is a copy with new ids and the same keys; teams
@@ -73,7 +74,7 @@ export function changeCount(plan: ScenarioDoc, alt: ScenarioDoc): number {
   let n = plan.groups.filter(g => !keys.has(g.key)).length
   for (const g of alt.groups) {
     const o = base.groups.get(g.key)
-    if (!o || o.name !== g.name || o.capacity !== g.capacity) n++
+    if (!o || o.name !== g.name || o.capacity !== g.capacity || !sameChanges(o.changes, g.changes)) n++
   }
   for (const p of alt.projects) {
     const o = base.projects.get(p.key)
@@ -95,7 +96,7 @@ export function changeCount(plan: ScenarioDoc, alt: ScenarioDoc): number {
 }
 
 /**
- * What a scenario changes, in short lines: each team resized, added, renamed or removed, and each project left out by
+ * What a scenario changes, in short lines: each team resized (smallest–largest size over time), added, renamed or removed, and each project left out by
  * name; changes to tasks, project dates and priorities as counts.
  */
 export function changeList(plan: ScenarioDoc, alt: ScenarioDoc): string[] {
@@ -104,8 +105,10 @@ export function changeList(plan: ScenarioDoc, alt: ScenarioDoc): string[] {
   const altKeys = new Set(alt.groups.map(g => g.key))
   for (const g of alt.groups) {
     const o = base.groups.get(g.key)
-    if (!o) lines.push(`${g.name} added (${g.capacity})`)
-    else if (o.capacity !== g.capacity) lines.push(`${g.name} ${o.capacity} → ${g.capacity}`)
+    const was = o && sizeRange(groupSizes(o)), now = sizeRange(groupSizes(g))
+    if (!o) lines.push(`${g.name} added (${now})`)
+    else if (was !== now) lines.push(`${g.name} ${was} → ${now}`)
+    else if (o.capacity !== g.capacity || !sameChanges(o.changes, g.changes)) lines.push(`${g.name} ${now}, other dates`)
     else if (o.name !== g.name) lines.push(`${o.name} renamed ${g.name}`)
   }
   for (const g of plan.groups) if (!altKeys.has(g.key)) lines.push(`${g.name} removed`)

@@ -56,6 +56,10 @@ All host ports are overridable in `.env` (see `.env.example`). Defaults are deli
   solver decides whether a task gets a second person before other tasks get their first. A task starts with whoever
   is free and gets more as others finish; a task earlier in the order takes people from later ones when it becomes
   ready. Teams start their part of a task independently.
+- **Teams that grow or shrink** — "Size changes" next to a team's size sets its size from a date on (Backend: 3
+  from 4 Jan). From the first working day on or after that date, everyone is handed out again by priority, so a new
+  person picks up the most important ready work, and someone leaving takes a person off the least important. A team
+  of 0 waits for its first person. New people work at full speed from their first day.
 - **Parallel share** — person-days are what one person alone would need; only the parallel share of the work is
   split between people: `days = person-days × (p + people × (1 − p)) / people`, rounded up. At the default 80%,
   20 person-days with 2 people take 12 working days. Set the default next to the start date, or per task.

@@ -21,6 +21,8 @@ const props = defineProps<{
   get: (row: GridRow, col: GridColumn) => unknown
   set: (row: GridRow, col: GridColumn, value: unknown) => void
   readonly?: (row: GridRow, col: GridColumn) => boolean
+  /** Read-only cells that wait for another one, such as max people before there are person-days: no shading. */
+  idle?: (row: GridRow, col: GridColumn) => boolean
   error?: (row: GridRow, col: GridColumn) => string | undefined
   /** Tooltip for a cell without an error. */
   hint?: (row: GridRow, col: GridColumn) => string | undefined
@@ -133,6 +135,7 @@ function cellClass(row: GridRow, ci: number) {
     'dg-active': row.id === activeRow.value && col.key === activeCol.value,
     'dg-selected': ri >= r1 && ri <= r2 && ci >= c1 && ci <= c2 && (r1 !== r2 || c1 !== c2),
     'dg-readonly': isReadonly(row, col, ci),
+    'dg-idle': row.kind === 'data' && !!props.idle?.(row, col),
     'dg-error': row.kind !== 'new' && !!props.error?.(row, col),
     'dg-changed': row.kind === 'data' && !!props.changed?.(row, col),
     'dg-num': col.type === 'number',
@@ -949,6 +952,7 @@ td.dg-sticky, th.dg-sticky { position: sticky; z-index: 1; background: var(--p-c
 thead th.dg-sticky { z-index: 3; background: var(--p-content-hover-background); }
 /* Opaque, so cells scrolling under a sticky column don't show through. */
 td.dg-readonly { background: color-mix(in srgb, var(--p-content-hover-background) 60%, var(--p-content-background)); color: var(--p-text-muted-color); }
+td.dg-idle { background: var(--p-content-background); }
 td.dg-selected { background: color-mix(in srgb, var(--p-primary-color) 12%, var(--p-content-background)); }
 td.dg-active { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--p-primary-color) 45%, transparent); }
 .dg:focus-within td.dg-active { box-shadow: inset 0 0 0 2px var(--p-primary-color); }

@@ -5,6 +5,7 @@ import SelectButton from 'primevue/selectbutton'
 import type { AllocSegment, Group, GroupLoad, PlanResult, ProjectResult, ScenarioDoc, Task, TaskResult } from '../../api'
 import { formatDate, formatNumber, todayIso } from '../../lib/format'
 import { flash } from '../../lib/reveal'
+import { peakSize, sizeOnDate, sizeRange, sizeSteps } from '../../lib/teamSize'
 import ChangeTag from './ChangeTag.vue'
 import { busyWith, DAY_MS, holidayDates, isoOf, isoWeek, readiness, teamSlices, utc, utilisation, workCalendar, type Readiness } from './insights'
 import { dayChange } from './summary'
@@ -818,7 +819,7 @@ function teamTip(e: MouseEvent, teamKey: string, focusTask?: string): Tip | null
   const busyOn = (s: Side) => {
     const load = s.loadByKey.get(teamKey)
     if (!load) return null
-    return { load, busy: load.load.find(x => x.from <= date && date <= x.to)?.people ?? 0 }
+    return { load, busy: load.load.find(x => x.from <= date && date <= x.to)?.people ?? 0, size: sizeOnDate(load, date) }
   }
   if (cmp.value) {
     return {
@@ -827,21 +828,21 @@ function teamTip(e: MouseEvent, teamKey: string, focusTask?: string): Tip | null
         label: 'Busy',
         cells: sides.value.map(s => {
           const b = busyOn(s)
-          return b ? `${formatNumber(b.busy)} of ${formatNumber(b.load.capacity)}` : `not in ${s.key.toUpperCase()}`
+          return b ? `${formatNumber(b.busy)} of ${formatNumber(b.size)}` : `not in ${s.key.toUpperCase()}`
         }),
       }],
     }
   }
   const b = busyOn(A.value)
   if (!b) return null
-  const pct = b.load.capacity > 0 ? Math.round((b.busy / b.load.capacity) * 100) : 0
-  const lines: TipLine[] = [{ label: formatDate(date), text: `${people(b.busy)} of ${formatNumber(b.load.capacity)} busy (${pct}%)`, strong: true }]
+  const pct = b.size > 0 ? Math.round((b.busy / b.size) * 100) : 0
+  const lines: TipLine[] = [{ label: formatDate(date), text: `${people(b.busy)} of ${formatNumber(b.size)} busy (${pct}%)`, strong: true }]
   for (const t of props.result.tasks) {
     const a = t.allocations.find(s => s.groupId === b.load.groupId && s.from <= date && date <= s.to)
     if (a) lines.push({ label: t.name, text: `${people(a.people)} · ${projectNameOf(A.value, t.projectId)}`, strong: t.taskId === focusTask })
   }
-  if (b.busy < b.load.capacity - 1e-9) lines.push({ label: 'Free', text: people(+(b.load.capacity - b.busy).toFixed(2)) })
-  return { x: e.clientX, y: e.clientY, title: b.load.name, subtitle: `Team of ${people(b.load.capacity)}`, lines }
+  if (b.busy < b.size - 1e-9) lines.push({ label: 'Free', text: people(+(b.size - b.busy).toFixed(2)) })
+  return { x: e.clientX, y: e.clientY, title: b.load.name, subtitle: `Team of ${people(b.size)} on this day`, lines }
 }
 
 function onTeamMove(e: MouseEvent, teamKey: string) {
@@ -864,13 +865,13 @@ interface Rect { x: number; w: number; y: number; h: number; color: string; task
 
 /** Stacked load per team and side, one rectangle per task and stretch (0 at the top of the chart). */
 const teamCharts = computed(() => {
-  const out = new Map<string, { rects: Rect[]; grid: number[]; cap: number }[]>()
+  const out = new Map<string, { rects: Rect[]; grid: number[]; cap: number; size: string }[]>()
   if (view.value !== 'team') return out
   const ch = TEAM_CH.value
   for (const team of allTeams.value) {
     out.set(team.key, sides.value.map(s => {
       const load = s.loadByKey.get(team.key)
-      const cap = load?.capacity ?? 0
+      const cap = load ? peakSize(load) : 0
       const rects: Rect[] = []
       if (load && cap > 0) {
         const slices = teamSlices(s.result, load.groupId)
@@ -888,7 +889,7 @@ const teamCharts = computed(() => {
         })
       }
       const grid = cap > 1 && cap <= 24 ? Array.from({ length: Math.ceil(cap) - 1 }, (_, i) => ch - (ch * (i + 1)) / cap) : []
-      return { rects, grid, cap }
+      return { rects, grid, cap, size: load && cap > 0 ? sizePath(load, s.result.startDate, n => ch - (ch * n) / cap) : '' }
     }))
   }
   return out
@@ -897,13 +898,21 @@ const chartTop = (si: number) => TEAM_PAD + si * (TEAM_CH.value + 12)
 
 // ---- Team load footer ----
 
+/** The team size over time as a step line: {@code yOf} maps people to a y. */
+function sizePath(load: GroupLoad, startDate: string, yOf: (people: number) => number) {
+  // Half a pixel in from the top, so a full team's line isn't cut off.
+  const y = (n: number) => Math.max(0.5, yOf(n))
+  return sizeSteps(load, startDate).map((st, i) => (i ? `H ${x(st.from)} V ${y(st.size)}` : `M 0 ${y(st.size)}`)).join(' ')
+    + ` H ${width.value}`
+}
+
 /** Each side's load as a step path, scaled to the larger team size of the two. */
 const footer = computed(() => allTeams.value.map(team => {
   const loads = sides.value.map(s => s.loadByKey.get(team.key) ?? null)
-  const top = Math.max(0.0001, ...loads.map(l => l?.capacity ?? 0)) * 1.12
+  const top = Math.max(0.0001, ...loads.map(l => (l ? peakSize(l) : 0))) * 1.12
   const yOf = (busy: number) => FOOT_CH * (1 - Math.min(1, busy / top))
-  const paths = loads.map(load => {
-    if (!load || !(load.capacity > 0)) return null
+  const paths = loads.map((load, si) => {
+    if (!load || !(peakSize(load) > 0)) return null
     // One step path per run of back-to-back stretches, from the baseline and back down to it.
     const runs: string[] = []
     let run = '', end: number | null = null
@@ -918,15 +927,16 @@ const footer = computed(() => allTeams.value.map(team => {
       }
     }
     if (run) runs.push(`${run} V ${FOOT_CH}`)
-    return { area: runs.map(r => `${r} Z`).join(' '), line: runs.join(' '), cap: yOf(load.capacity) }
+    return { area: runs.map(r => `${r} Z`).join(' '), line: runs.join(' '), cap: sizePath(load, sides.value[si].result.startDate, yOf) }
   })
-  const sizes = loads.map(l => (l ? formatNumber(l.capacity) : '—'))
+  const ranges = loads.map((l, si) => (l ? sizeRange(sizeSteps(l, sides.value[si].result.startDate).map(x => x.size)) : null))
+  const sizes = ranges.map(r => r ?? '—')
   const busy = sides.value.map((s, i) => (loads[i] ? utilisation(s.result, loads[i]!.groupId) : null))
   const pct = (b: number | null) => (b === null ? '—' : `${Math.round(b * 100)}%`)
-  const one = loads[0]?.capacity ?? loads[1]?.capacity ?? 0
+  const one = ranges[0] ?? ranges[1] ?? '0'
   return {
     key: team.key, name: team.name, paths, loads,
-    size: cmp.value && sizes[0] !== sizes[1] ? `${sizes[0]} → ${sizes[1]} people` : `${formatNumber(one)} ${one === 1 ? 'person' : 'people'}`,
+    size: cmp.value && sizes[0] !== sizes[1] ? `${sizes[0]} → ${sizes[1]} people` : `${one} ${one === '1' ? 'person' : 'people'}`,
     busy: cmp.value ? `${pct(busy[0])} → ${pct(busy[1])} busy` : `${pct(busy[0])} busy`,
   }
 }))
@@ -937,7 +947,7 @@ function footerReadout(f: (typeof footer.value)[number]) {
   if (!d) return f.busy
   const off = dayOff(d)
   if (off) return off === 'Weekend' ? 'weekend' : off
-  return f.loads.map(l => (l ? `${formatNumber(l.load.find(s => s.from <= d && d <= s.to)?.people ?? 0)} of ${formatNumber(l.capacity)}` : '—'))
+  return f.loads.map(l => (l ? `${formatNumber(l.load.find(s => s.from <= d && d <= s.to)?.people ?? 0)} of ${formatNumber(sizeOnDate(l, d))}` : '—'))
     .join(' → ') + ' busy'
 }
 
@@ -1543,7 +1553,7 @@ defineExpose({ showLoad })
                   <rect v-for="(r, i) in c.rects" :key="i" class="stack-part hit" :class="{ faded: traced && !traced.has(r.taskId), on: isLit(r.taskId) }"
                         :data-task="r.taskId" :x="r.x" :y="r.y" :width="Math.max(0.5, r.w)" :height="r.h" :fill="r.color"
                         @click.stop="pick(r.taskId)" />
-                  <line x1="0" :x2="width" y1="0.5" y2="0.5" class="cap-line" />
+                  <path :d="c.size" class="cap-line" />
                   <line x1="0" :x2="width" :y1="TEAM_CH" :y2="TEAM_CH" class="base-line" />
                 </svg>
               </div>
@@ -1610,7 +1620,7 @@ defineExpose({ showLoad })
                     <template v-if="p">
                       <path v-if="!cmp || si === 1" :d="p.area" class="load-area" :class="{ b: cmp }" />
                       <path :d="p.line" class="load-line" :class="cmp ? (si ? 'b' : 'a') : ''" />
-                      <line x1="0" :x2="width" :y1="p.cap" :y2="p.cap" class="cap-line" :class="cmp ? (si ? 'b' : 'a') : ''" />
+                      <path :d="p.cap" class="cap-line" :class="cmp ? (si ? 'b' : 'a') : ''" />
                     </template>
                   </template>
                   <rect v-if="hoverDay !== null" :x="hoverDay * px" y="0" :width="Math.max(1, px)" :height="FOOT_CH" class="cross strong" />
@@ -1945,7 +1955,7 @@ defineExpose({ showLoad })
 .stack-part.on { stroke: var(--p-text-color); stroke-width: 1; }
 .stack-part.faded { opacity: 0.35; }
 .grid-line { stroke: color-mix(in srgb, var(--p-content-border-color) 70%, transparent); }
-.cap-line { stroke: var(--p-text-muted-color); stroke-dasharray: 2 3; }
+.cap-line { fill: none; stroke: var(--p-text-muted-color); stroke-dasharray: 2 3; }
 .cap-line.b { stroke: var(--side-b); }
 .base-line { stroke: var(--p-content-border-color); }
 

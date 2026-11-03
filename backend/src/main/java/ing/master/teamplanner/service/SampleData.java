@@ -78,7 +78,7 @@ final class SampleData {
 
         UUID group(String name, String capacity) {
             UUID id = UUID.randomUUID();
-            groups.add(new GroupDto(id, id, name, new BigDecimal(capacity)));
+            groups.add(new GroupDto(id, id, name, new BigDecimal(capacity), List.of()));
             return id;
         }
 

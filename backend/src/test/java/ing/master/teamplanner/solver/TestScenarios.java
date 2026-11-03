@@ -11,6 +11,7 @@ import ing.master.teamplanner.api.Dtos.GroupDto;
 import ing.master.teamplanner.api.Dtos.HolidayDto;
 import ing.master.teamplanner.api.Dtos.ProjectDto;
 import ing.master.teamplanner.api.Dtos.ScenarioDoc;
+import ing.master.teamplanner.api.Dtos.SizeChangeDto;
 import ing.master.teamplanner.api.Dtos.TaskDto;
 
 /** Tiny builder for scenario documents in tests. */
@@ -24,8 +25,20 @@ final class TestScenarios {
 
     UUID group(String name, String capacity) {
         UUID id = UUID.randomUUID();
-        groups.add(new GroupDto(id, id, name, new BigDecimal(capacity)));
+        groups.add(new GroupDto(id, id, name, new BigDecimal(capacity), List.of()));
         return id;
+    }
+
+    /** From {@code from} on, the team has {@code size} people. */
+    void sizeFrom(UUID group, LocalDate from, String size) {
+        for (int i = 0; i < groups.size(); i++) {
+            GroupDto g = groups.get(i);
+            if (g.id().equals(group)) {
+                List<SizeChangeDto> changes = new ArrayList<>(g.changes());
+                changes.add(new SizeChangeDto(from, new BigDecimal(size)));
+                groups.set(i, new GroupDto(g.id(), g.key(), g.name(), g.capacity(), changes));
+            }
+        }
     }
 
     UUID project(String name, int priority) {

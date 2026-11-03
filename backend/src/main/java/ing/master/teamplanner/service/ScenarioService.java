@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -31,6 +32,7 @@ import ing.master.teamplanner.api.Dtos.CreateScenario;
 import ing.master.teamplanner.api.Dtos.DemandDto;
 import ing.master.teamplanner.api.Dtos.GroupDto;
 import ing.master.teamplanner.api.Dtos.HolidayDto;
+import ing.master.teamplanner.api.Dtos.SizeChangeDto;
 import ing.master.teamplanner.api.Dtos.LatestProject;
 import ing.master.teamplanner.api.Dtos.LatestRun;
 import ing.master.teamplanner.api.Dtos.PlanResult;
@@ -151,7 +153,8 @@ public class ScenarioService {
         deps.forEach(d -> depsByTask.computeIfAbsent(d.taskId, k -> new ArrayList<>()).add(d.dependsOnId));
 
         return new ScenarioDoc(s.id, s.name, s.startDate, s.parallelPct, s.parentId, s.version, s.updatedAt,
-                groups.stream().map(g -> new GroupDto(g.id, g.key, g.name, g.capacityFte)).toList(),
+                groups.stream().map(g -> new GroupDto(g.id, g.key, g.name, g.capacityFte, readChanges(g.sizeChanges)))
+                        .toList(),
                 projects.stream().map(p -> new ProjectDto(p.id, p.key, p.name, p.priority, p.deadline,
                         p.earliestStart, p.color, p.excluded)).toList(),
                 tasks.stream().map(t -> new TaskDto(t.id, t.key, t.projectId, t.name,
@@ -169,9 +172,21 @@ public class ScenarioService {
         }
     }
 
-    private String writeHolidays(List<HolidayDto> holidays) {
+    private List<SizeChangeDto> readChanges(String text) {
         try {
-            return json.writeValueAsString(list(holidays));
+            return text == null ? List.of() : List.of(json.readValue(text, SizeChangeDto[].class));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private String writeHolidays(List<HolidayDto> holidays) {
+        return writeJson(list(holidays));
+    }
+
+    private String writeJson(Object value) {
+        try {
+            return json.writeValueAsString(value);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException(e);
         }
@@ -430,7 +445,8 @@ public class ScenarioService {
         UnaryOperator<UUID> idOf = key -> idOfKey.computeIfAbsent(key, k -> UUID.randomUUID());
 
         List<GroupDto> groups = keepOwn ? list(alt.groups()) : original.groups().stream()
-                .map(g -> new GroupDto(idOf.apply(g.key()), g.key(), g.name(), g.capacity())).toList();
+                .map(g -> new GroupDto(idOf.apply(g.key()), g.key(), g.name(), g.capacity(), list(g.changes())))
+                .toList();
         Map<UUID, UUID> groupIdOfKey = new HashMap<>();
         groups.forEach(g -> groupIdOfKey.put(g.key(), g.id()));
         Map<UUID, UUID> originalGroupKey = new HashMap<>();
@@ -487,8 +503,8 @@ public class ScenarioService {
         src.projects().forEach(p -> remap.put(p.id(), UUID.randomUUID()));
         src.tasks().forEach(t -> remap.put(t.id(), UUID.randomUUID()));
         return new ScenarioDoc(null, name, src.startDate(), src.parallelPct(), parentId, 0, null,
-                src.groups().stream().map(g -> new GroupDto(remap.get(g.id()), g.key(), g.name(), g.capacity()))
-                        .toList(),
+                src.groups().stream().map(g -> new GroupDto(remap.get(g.id()), g.key(), g.name(), g.capacity(),
+                        list(g.changes()))).toList(),
                 src.projects().stream().map(p -> new ProjectDto(remap.get(p.id()), p.key(), p.name(), p.priority(),
                         p.deadline(), p.earliestStart(), p.color(), p.excluded())).toList(),
                 src.tasks().stream().map(t -> new TaskDto(remap.get(t.id()), t.key(), remap.get(t.projectId()),
@@ -603,6 +619,7 @@ public class ScenarioService {
             e.key = g.key();
             e.name = g.name().trim();
             e.capacityFte = g.capacity();
+            e.sizeChanges = writeJson(list(g.changes()));
             e.sortIndex = i++;
             e.persist();
         }
@@ -661,7 +678,11 @@ public class ScenarioService {
         List<GroupDto> groups = new ArrayList<>();
         for (GroupDto g : list(d.groups())) {
             UUID id = g.id() != null ? g.id() : UUID.randomUUID();
-            groups.add(new GroupDto(id, g.key() != null ? g.key() : id, g.name(), g.capacity()));
+            // By date, so the same changes entered in another order are the same content.
+            List<SizeChangeDto> changes = list(g.changes()).stream()
+                    .sorted(Comparator.comparing(SizeChangeDto::from, Comparator.nullsLast(Comparator.naturalOrder())))
+                    .toList();
+            groups.add(new GroupDto(id, g.key() != null ? g.key() : id, g.name(), g.capacity(), changes));
         }
         List<ProjectDto> projects = new ArrayList<>();
         for (ProjectDto p : list(d.projects())) {

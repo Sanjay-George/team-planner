@@ -28,7 +28,12 @@ public final class Dtos {
     public record HolidayDto(LocalDate from, LocalDate to, String name) {
     }
 
-    public record GroupDto(UUID id, UUID key, String name, BigDecimal capacity) {
+    /** {@code capacity}: the team size when the plan starts; {@code changes}: its size from later dates on. */
+    public record GroupDto(UUID id, UUID key, String name, BigDecimal capacity, List<SizeChangeDto> changes) {
+    }
+
+    /** From {@code from} on, the team has {@code size} people: someone joins or leaves. */
+    public record SizeChangeDto(LocalDate from, BigDecimal size) {
     }
 
     /** {@code excluded}: B leaves the project out, with all its tasks. */
@@ -108,7 +113,16 @@ public final class Dtos {
                                 LocalDate finish, Integer finishDay, LocalDate deadline, Integer lateDays) {
     }
 
-    public record GroupLoad(UUID groupId, UUID groupKey, String name, double capacity, List<LoadSegment> load) {
+    /**
+     * {@code capacity}: the team size on day 0; {@code sizes}: the size over time, from day 0 on (missing in runs saved
+     * before team sizes could change).
+     */
+    public record GroupLoad(UUID groupId, UUID groupKey, String name, double capacity, List<LoadSegment> load,
+                            List<SizeStep> sizes) {
+    }
+
+    /** The team has {@code size} people from working day {@code fromDay} on, until the next step. */
+    public record SizeStep(LocalDate from, int fromDay, int size) {
     }
 
     /** {@code people} of the team busy; runs saved before M2 call it "fte". */

@@ -1,4 +1,5 @@
 import type { Holiday, PlanResult, ScenarioDoc } from '../../api'
+import { teamDays } from '../../lib/teamSize'
 
 export const DAY_MS = 86_400_000
 
@@ -158,11 +159,12 @@ export function teamSlices(result: PlanResult, groupId: string): Slice[] {
   return out
 }
 
-/** Share of a team's capacity in use from day 0 until the whole plan is done. */
+/** Share of a team's people busy from day 0 until the whole plan is done, at its size on each day. */
 export function utilisation(result: PlanResult, groupId: string): number | null {
   const g = result.groups.find(x => x.groupId === groupId)
   const lastDay = Math.max(-1, ...result.tasks.map(t => t.endDay ?? -1))
-  if (!g || !(g.capacity > 0) || lastDay < 0) return null
-  const busy = g.load.reduce((sum, s) => sum + s.people * (Math.min(s.toDay, lastDay) - s.fromDay + 1), 0)
-  return busy / (g.capacity * (lastDay + 1))
+  const available = g && lastDay >= 0 ? teamDays(g, lastDay) : 0
+  if (!g || !(available > 0)) return null
+  const busy = g.load.reduce((sum, s) => sum + s.people * Math.max(0, Math.min(s.toDay, lastDay) - s.fromDay + 1), 0)
+  return busy / available
 }

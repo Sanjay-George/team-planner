@@ -17,6 +17,7 @@ export interface Issue {
 export const daysCol = (groupId: string) => `days:${groupId}`
 export const peopleCol = (groupId: string) => `people:${groupId}`
 export const PARALLEL_COL = 'parallel'
+export const CHANGES_COL = 'changes'
 
 const isPercent = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100
 
@@ -47,6 +48,15 @@ export function validate(doc: ScenarioDoc): Issue[] {
     const c = g.capacity
     if (typeof c !== 'number' || Number.isNaN(c) || c < 0) add('groups', g.id, 'capacity', where, 'Team size must be 0 or more.')
     else if (!isWhole(c)) add('groups', g.id, 'capacity', where, 'Use whole people.')
+    const dates = new Set<string>()
+    for (const ch of g.changes ?? []) {
+      if (!ch.from) add('groups', g.id, CHANGES_COL, where, 'Pick a date for each size change.')
+      else if (dates.has(ch.from)) add('groups', g.id, CHANGES_COL, where, 'Two size changes on the same day.')
+      else dates.add(ch.from)
+      if (typeof ch.size !== 'number' || Number.isNaN(ch.size) || ch.size < 0 || !isWhole(ch.size)) {
+        add('groups', g.id, CHANGES_COL, where, 'Each size must be 0 or more whole people.')
+      }
+    }
   }
 
   for (const p of doc.projects) {

@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -68,6 +69,43 @@ class ScenarioApiTest {
         assertEquals("2027-01-01", given().get("/api/scenarios/" + id).then().statusCode(200).extract()
                 .path("holidays[0].to"));
         assertEquals("Christmas", firstAlternative(id).getString("holidays[0].name"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void teamSizeChangesAreKeptByDateAndFollowTheirTeam() throws InterruptedException {
+        Map<String, Object> doc = sample().getMap("");
+        String id = (String) doc.get("id");
+        String later = LocalDate.now().plusMonths(2).toString();
+        String sooner = LocalDate.now().plusMonths(1).toString();
+        Map<String, Object> dev = ((List<Map<String, Object>>) doc.get("groups")).get(0);
+        dev.put("changes", List.of(Map.of("from", sooner, "size", 9), Map.of("from", sooner, "size", 4)));
+        given().contentType(ContentType.JSON).body(doc).put("/api/scenarios/" + id)
+                .then().statusCode(400)
+                .body("errors", hasItem(containsString("two size changes on " + sooner)));
+
+        // Saved by date, whatever order they come in.
+        dev.put("changes", List.of(Map.of("from", later, "size", 5), Map.of("from", sooner, "size", 4)));
+        JsonPath saved = given().contentType(ContentType.JSON).body(doc).put("/api/scenarios/" + id)
+                .then().statusCode(200).extract().jsonPath();
+        assertEquals(List.of(sooner, later), saved.getList("groups[0].changes.from"));
+
+        // A scenario copies them, keeps its own, and gets the plan's back on reset.
+        JsonPath alt = newAlternative(id);
+        String altId = alt.getString("id");
+        assertEquals(List.of(sooner, later), alt.getList("groups[0].changes.from"));
+        Map<String, Object> b = alt.getMap("");
+        ((List<Map<String, Object>>) b.get("groups")).get(0).put("changes", List.of(Map.of("from", later, "size", 1)));
+        given().contentType(ContentType.JSON).body(b).put("/api/scenarios/" + altId).then().statusCode(200);
+        assertEquals(List.of(later), firstAlternative(id).getList("groups[0].changes.from"));
+        JsonPath reset = given().post("/api/scenarios/" + id + "/alternatives/" + altId + "/reset").then().statusCode(200)
+                .extract().jsonPath();
+        assertEquals(List.of(sooner, later), reset.getList("groups[0].changes.from"));
+
+        // The plan reports the team's size over time.
+        JsonPath run = solved(id, null);
+        assertEquals(List.of(2, 4, 5), run.getList("result.groups[0].sizes.size"));
+        assertEquals(0, run.getInt("result.groups[0].sizes[0].fromDay"));
     }
 
     @Test

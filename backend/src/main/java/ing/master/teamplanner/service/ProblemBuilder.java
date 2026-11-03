@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import ing.master.teamplanner.api.Dtos.DemandDto;
@@ -21,6 +22,7 @@ import ing.master.teamplanner.api.Dtos.GroupDto;
 import ing.master.teamplanner.api.Dtos.HolidayDto;
 import ing.master.teamplanner.api.Dtos.ProjectDto;
 import ing.master.teamplanner.api.Dtos.ScenarioDoc;
+import ing.master.teamplanner.api.Dtos.SizeChangeDto;
 import ing.master.teamplanner.api.Dtos.TaskDto;
 import ai.timefold.solver.core.api.score.BendableScore;
 import ing.master.teamplanner.solver.PlanScoreCalculator;
@@ -80,10 +82,7 @@ public final class ProblemBuilder {
         Map<UUID, Integer> projectIdx = indexBy(projects.stream().map(ProjectDto::id).toList());
         Map<UUID, Integer> taskIdx = indexBy(tasks.stream().map(TaskDto::id).toList());
 
-        int[] capacity = new int[g];
-        for (int k = 0; k < g; k++) {
-            capacity[k] = people(groups.get(k).capacity());
-        }
+        TeamSizes sizes = teamSizes(groups, cal);
 
         int[] projectPriority = new int[p];
         int[] deadlineDay = new int[p];
@@ -142,6 +141,13 @@ public final class ProblemBuilder {
             succs[t] = succ.get(t).stream().mapToInt(Integer::intValue).toArray();
         }
 
+        // A task can take a person who only joins later, so its extras go up to the team's largest size.
+        int[] peak = new int[g];
+        for (int[] step : sizes.sizes()) {
+            for (int k = 0; k < g; k++) {
+                peak[k] = Math.max(peak[k], step[k]);
+            }
+        }
         List<Integer> extraTask = new ArrayList<>();
         List<Integer> extraGroup = new ArrayList<>();
         for (int t = 0; t < n; t++) {
@@ -149,14 +155,14 @@ public final class ProblemBuilder {
                 if (effort[t][k] <= 0) {
                     continue;
                 }
-                for (int j = 1; j < Math.min(maxPeople[t][k], capacity[k]); j++) {
+                for (int j = 1; j < Math.min(maxPeople[t][k], peak[k]); j++) {
                     extraTask.add(t);
                     extraGroup.add(k);
                 }
             }
         }
 
-        SimModel model = new SimModel(n, g, capacity, maxPeople, effort, parallelPct, preds, succs, earliest,
+        SimModel model = new SimModel(n, g, sizes.fromDay(), sizes.sizes(), maxPeople, effort, parallelPct, preds, succs, earliest,
                 taskProject, taskDeadlineDay, taskHasDeadline, projectPriority, deadlineDay, hasDeadline,
                 toArray(extraTask), toArray(extraGroup), SimModel.DEFAULT_HORIZON);
 
@@ -329,6 +335,41 @@ public final class ProblemBuilder {
             result.add(pos, t);
         }
         return result.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    /** Team sizes from working day {@code fromDay[i]} on: {@code sizes[i][k]} people in team {@code k}. */
+    record TeamSizes(int[] fromDay, int[][] sizes) {
+    }
+
+    /**
+     * Each team's size over time: its size at the start, changed on the first working day on or after each change's date.
+     * A change on or before the start sets the size from day 0; of two changes on the same working day, the later date
+     * wins.
+     */
+    static TeamSizes teamSizes(List<GroupDto> groups, WorkCalendar cal) {
+        int g = groups.size();
+        TreeMap<Integer, Map<Integer, Integer>> changes = new TreeMap<>();
+        changes.put(0, new HashMap<>());
+        for (int k = 0; k < g; k++) {
+            List<SizeChangeDto> sorted = nullSafe(groups.get(k).changes()).stream()
+                    .sorted(Comparator.comparing(SizeChangeDto::from)).toList();
+            for (SizeChangeDto c : sorted) {
+                changes.computeIfAbsent(cal.indexOnOrAfter(c.from()), d -> new HashMap<>()).put(k, people(c.size()));
+            }
+        }
+        int[] fromDay = new int[changes.size()];
+        int[][] sizes = new int[changes.size()][];
+        int[] current = new int[g];
+        for (int k = 0; k < g; k++) {
+            current[k] = people(groups.get(k).capacity());
+        }
+        int i = 0;
+        for (var e : changes.entrySet()) {
+            e.getValue().forEach((k, size) -> current[k] = size);
+            fromDay[i] = e.getKey();
+            sizes[i++] = current.clone();
+        }
+        return new TeamSizes(fromDay, sizes);
     }
 
     /** Every date in the holidays (validated: both ends set, in order). */

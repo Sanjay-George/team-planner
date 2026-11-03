@@ -12,6 +12,7 @@ import ing.master.teamplanner.api.Dtos.LoadSegment;
 import ing.master.teamplanner.api.Dtos.PlanResult;
 import ing.master.teamplanner.api.Dtos.ProjectDto;
 import ing.master.teamplanner.api.Dtos.ProjectResult;
+import ing.master.teamplanner.api.Dtos.SizeStep;
 import ing.master.teamplanner.api.Dtos.TaskDto;
 import ing.master.teamplanner.api.Dtos.TaskResult;
 import ing.master.teamplanner.solver.PlanScoreCalculator;
@@ -98,8 +99,16 @@ public final class ResultBuilder {
                 level += e.getValue();
                 from = e.getKey();
             }
+            List<SizeStep> sizes = new ArrayList<>();
+            for (int i = 0; i < m.sizeFromDay().length; i++) {
+                int size = m.sizes()[i][k];
+                if (sizes.isEmpty() || sizes.get(sizes.size() - 1).size() != size) {
+                    int day = m.sizeFromDay()[i];
+                    sizes.add(new SizeStep(cal.dateOf(day), day, size));
+                }
+            }
             GroupDto gr = groups.get(k);
-            groupLoads.add(new GroupLoad(gr.id(), gr.key(), gr.name(), m.capacity()[k], load));
+            groupLoads.add(new GroupLoad(gr.id(), gr.key(), gr.name(), m.sizes()[0][k], load, sizes));
         }
 
         LocalDate endDate = lastDay >= 0 ? cal.dateOf(lastDay) : null;

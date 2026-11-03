@@ -10,8 +10,8 @@ import java.util.List;
  * {@link SimModel}) one more of that team, up to the task's maximum. Where the extras sit in the order decides whether a
  * task gets its second person before other tasks get their first. People move as soon as something changes: when a
  * task finishes, they pick up the next one; when a task earlier in the order becomes ready, it takes them from later
- * ones. Teams start their part of a task independently. Allocation stays constant between those events, so the loop
- * jumps from event to event.
+ * ones; when a team grows or shrinks, everyone is handed out again. Teams start their part of a task independently.
+ * Allocation stays constant between those events, so the loop jumps from event to event.
  */
 public final class ScheduleSimulator {
 
@@ -59,7 +59,12 @@ public final class ScheduleSimulator {
         double[] allocRate = new double[n * g];
 
         int day = 0;
+        int sizeStep = 0;
         while (doneCount < n && day < m.horizon()) {
+            while (sizeStep + 1 < m.sizeFromDay().length && m.sizeFromDay()[sizeStep + 1] <= day) {
+                sizeStep++;
+            }
+            int nextSize = sizeStep + 1 < m.sizeFromDay().length ? m.sizeFromDay()[sizeStep + 1] : Integer.MAX_VALUE;
             // Tasks without remaining work finish the moment they are ready; successors may start the same day.
             boolean changed = true;
             while (changed) {
@@ -79,7 +84,7 @@ public final class ScheduleSimulator {
                 break;
             }
 
-            System.arraycopy(m.capacity(), 0, free, 0, g);
+            System.arraycopy(m.sizes()[sizeStep], 0, free, 0, g);
             int allocCount = 0;
             long span = Long.MAX_VALUE;
             int nextReady = Integer.MAX_VALUE;
@@ -117,17 +122,16 @@ public final class ScheduleSimulator {
             }
 
             if (allocCount == 0) {
-                if (nextReady == Integer.MAX_VALUE) {
-                    break; // What's left needs a team without people.
+                int next = Math.min(nextReady, nextSize);
+                if (next == Integer.MAX_VALUE) {
+                    break; // What's left needs a team without people, for good.
                 }
-                day = nextReady;
+                day = next;
                 continue;
             }
 
             long steps = Math.min(span, (long) m.horizon() - day);
-            if (nextReady != Integer.MAX_VALUE) {
-                steps = Math.min(steps, nextReady - day);
-            }
+            steps = Math.min(steps, (long) Math.min(nextReady, nextSize) - day);
             int length = (int) steps;
             for (int i = 0; i < allocCount; i++) {
                 int part = allocPart[i];

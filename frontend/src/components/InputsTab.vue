@@ -8,15 +8,17 @@ import Listbox from 'primevue/listbox'
 import type { MenuItem } from 'primevue/menuitem'
 import Popover from 'primevue/popover'
 import { useToast } from 'primevue/usetoast'
-import { uuid, type Group, type Task } from '../api'
+import { uuid, type Group, type SizeChange, type Task } from '../api'
 import { baseline, demandIn, leftOut, type Out } from '../lib/alternative'
 import { formatDate, formatNumber } from '../lib/format'
 import { PROJECT_COLORS, PROJECT_PALETTE } from '../tokens'
 import { taskDays, DEFAULT_PARALLEL_PCT, PARALLEL_HELP } from '../lib/people'
-import { daysCol, dependentsOf, issueKey, PARALLEL_COL, peopleCol, type Issue, type Table } from '../lib/validate'
+import { sameChanges, sizeDelta } from '../lib/teamSize'
+import { CHANGES_COL, daysCol, dependentsOf, issueKey, PARALLEL_COL, peopleCol, type Issue, type Table } from '../lib/validate'
 import { useAlternative, useScenario } from '../store'
 import DataGrid from './grid/DataGrid.vue'
 import HolidaysField from './HolidaysField.vue'
+import TeamSizePopover from './TeamSizePopover.vue'
 import type { GridApi, GridColumn, GridRow, MoveTarget } from './grid/types'
 
 /**
@@ -102,6 +104,7 @@ function groupDiff(row: GridRow, col: GridColumn): Diff | undefined {
   if (!o) return { tip: 'New in B' }
   if (col.key === 'name' && o.name !== g.name) return diff(o.name)
   if (col.key === 'capacity' && o.capacity !== g.capacity) return diff(numText(o.capacity))
+  if (col.key === CHANGES_COL && !sameChanges(o.changes, g.changes)) return diff(changesText(o))
   return undefined
 }
 
@@ -142,6 +145,7 @@ function resetGroup(row: GridRow, col: GridColumn) {
   if (!o) return
   if (col.key === 'name') g.name = o.name
   if (col.key === 'capacity') g.capacity = o.capacity
+  if (col.key === CHANGES_COL) g.changes = copyChanges(o.changes)
 }
 
 function resetProject(row: GridRow, col: GridColumn) {
@@ -198,10 +202,15 @@ function outText(t: Task) {
 // ---- Teams ----
 
 const groupColumns: GridColumn[] = [
-  { key: 'name', header: 'Team', type: 'text', width: 180 },
+  { key: 'name', header: 'Team', type: 'text', width: 130 },
   {
-    key: 'capacity', header: 'People', type: 'number', width: 96,
-    help: 'How many people the team has, in whole people. 0 turns the team off: its work waits.',
+    key: 'capacity', header: 'People', type: 'number', width: 80,
+    help: 'How many people the team has when the plan starts, in whole people. 0 turns the team off until someone joins.',
+  },
+  {
+    key: CHANGES_COL, header: 'Size changes', type: 'custom', width: 180,
+    help: 'Growing or shrinking later: the team size from a date on. New people start on the first working day on or '
+      + 'after it and take work by priority, like everyone else.',
   },
 ]
 const groupRows = computed<GridRow[]>(() => [
@@ -212,18 +221,49 @@ const groupById = (id: string) => doc.value.groups.find(g => g.id === id)
 
 function getGroup(row: GridRow, col: GridColumn) {
   const g = groupById(row.id)
+  if (g && col.key === CHANGES_COL) return g.changes ?? []
   return g ? g[col.key as 'name' | 'capacity'] : null
 }
 function setGroup(row: GridRow, col: GridColumn, v: unknown) {
   const g = groupById(row.id)
   if (!g) return
   if (col.key === 'name') g.name = String(v ?? '')
+  // A copy: fill-down hands every row the same list.
+  else if (col.key === CHANGES_COL) g.changes = Array.isArray(v) ? copyChanges(v) : []
   else Object.assign(g, { capacity: v })
 }
 function createGroup(_row: GridRow, name: string) {
   const id = uuid()
-  doc.value.groups.push({ id, key: id, name, capacity: 1 })
+  doc.value.groups.push({ id, key: id, name, capacity: 1, changes: [] })
   return id
+}
+
+const copyChanges = (list: SizeChange[] | undefined) => (list ?? []).map(c => ({ ...c }))
+
+/** A team's changes as they read in its cell: "+1 4 Jan 2027", one per date. */
+function changeChips(g: Group) {
+  const deltas = sizeDelta(g)
+  return (g.changes ?? []).map((c, i) => ({
+    key: c.from, date: formatDate(c.from), size: c.size,
+    delta: deltas[i] > 0 ? `+${deltas[i]}` : deltas[i] < 0 ? `−${-deltas[i]}` : '±0',
+  }))
+}
+const changesText = (g: Group) => changeChips(g).map(c => `${c.delta} ${c.date}`).join(', ')
+
+function groupCopy(row: GridRow) {
+  const g = groupById(row.id)
+  return g ? changesText(g) : ''
+}
+
+const sizePop = ref<InstanceType<typeof TeamSizePopover>>()
+function editGroupCustom(row: GridRow, col: GridColumn, el: HTMLElement) {
+  const g = groupById(row.id)
+  if (g && col.key === CHANGES_COL) sizePop.value?.show(g, el, readOnly)
+}
+function groupHint(row: GridRow, col: GridColumn) {
+  const g = groupById(row.id)
+  if (!g || col.key !== CHANGES_COL || !g.changes?.length) return undefined
+  return changeChips(g).map(c => `${c.delta} from ${c.date}: ${c.size} ${c.size === 1 ? 'person' : 'people'}`).join('\n')
 }
 function moveGroups(rows: GridRow[], target: MoveTarget) {
   doc.value.groups = reorder(doc.value.groups, new Set(rows.map(r => r.id)), target.beforeId)
@@ -247,17 +287,17 @@ function removeGroups(rows: GridRow[]) {
 const priorityOptions = [1, 2, 3, 4, 5].map(n => ({ label: `P${n}`, value: n }))
 const projectColumns = computed<GridColumn[]>(() => [
   ...(mode === 'b' ? [inColumn('project')] : []),
-  { key: 'name', header: 'Project', type: 'text', width: 240 },
+  { key: 'name', header: 'Project', type: 'text', width: 200 },
   {
     key: 'priority', header: 'Priority', type: 'select', width: 96, options: priorityOptions,
     help: 'P1 projects are planned first; everything else is planned around them.',
   },
   {
-    key: 'deadline', header: 'Deadline', type: 'date', width: 132,
+    key: 'deadline', header: 'Deadline', type: 'date', width: 120,
     help: 'Optional. Meeting deadlines counts more than priority.',
   },
   {
-    key: 'earliestStart', header: 'Not before', type: 'date', width: 132,
+    key: 'earliestStart', header: 'Not before', type: 'date', width: 120,
     help: 'Optional. No work on this project starts before this date.',
   },
   { key: 'color', header: 'Color', type: 'color', width: 64, options: PROJECT_PALETTE.map(c => ({ label: c.name, value: c.value })) },
@@ -309,7 +349,7 @@ function removeProjects(rows: GridRow[]) {
 const DONE_COL = 'done'
 const taskColumns = computed<GridColumn[]>(() => [
   ...(mode === 'b' ? [inColumn('task')] : []),
-  { key: 'name', header: 'Task', type: 'text', width: 260, sticky: true },
+  { key: 'name', header: 'Task', type: 'text', width: 240, sticky: true },
   {
     key: DONE_COL, header: 'Done', type: 'check', width: 64, sticky: true,
     help: 'Tick when the task is finished. It is no longer planned, and tasks that wait for it can start.',
@@ -318,13 +358,13 @@ const taskColumns = computed<GridColumn[]>(() => [
     const team = g.name || 'this team'
     return [
       {
-        key: daysCol(g.id), header: 'Person-days', type: 'number' as const, width: 115, group: g.name || 'Team',
+        key: daysCol(g.id), header: 'Effort', type: 'number' as const, width: 84, group: g.name || 'Team',
         help: `Total work for ${team}, in person-days. 10 = one person for two weeks, or two people for one week. `
           + `Leave empty if ${team} isn't involved.`,
       },
       {
-        key: peopleCol(g.id), header: 'Max people', type: 'number' as const, width: 115, group: g.name || 'Team',
-        help: `The most people from ${team} that work on this task at once. People go to tasks by priority: a task `
+        key: peopleCol(g.id), header: 'Max', type: 'number' as const, width: 68, group: g.name || 'Team',
+        help: `Max people: the most people from ${team} that work on this task at once. People go to tasks by priority: a task `
           + 'starts with whoever is free and gets more as others finish, up to this number.',
       },
     ]
@@ -336,7 +376,7 @@ const taskColumns = computed<GridColumn[]>(() => [
       + `second person doesn't help at all. Empty = the plan's default (${doc.value.parallelPct ?? DEFAULT_PARALLEL_PCT}%).`,
   },
   {
-    key: 'deadline', header: 'Deadline', type: 'date', width: 150,
+    key: 'deadline', header: 'Deadline', type: 'date', width: 132,
     help: 'Optional. The date this task must be finished by. Meeting deadlines counts more than priority.',
   },
   {
@@ -344,7 +384,7 @@ const taskColumns = computed<GridColumn[]>(() => [
     help: 'Optional. No work on this task starts before this date, such as while waiting for an answer.',
   },
   {
-    key: 'deps', header: 'Waits for', type: 'custom', width: 320,
+    key: 'deps', header: 'Waits for', type: 'custom', width: 280,
     help: 'Tasks that must be finished before this one can start.',
   },
 ])
@@ -466,8 +506,12 @@ function taskReadonly(row: GridRow, col: GridColumn) {
   // isn't planned either way.
   if (col.key === IN_COL) return readOnly || !!taskById.value.get(row.id)?.done || (out.value.get(row.id)?.by ?? 'self') !== 'self'
   if (readOnly || (locked && !parseCol(col.key) && col.key !== 'deadline' && col.key !== 'earliestStart')) return true
-  return col.key.startsWith('people:') && getTask(row, { ...col, key: col.key.replace('people:', 'days:') }) === null
+  return idleTask(row, col)
 }
+
+/** Max people waits for person-days. */
+const idleTask = (row: GridRow, col: GridColumn) =>
+  col.key.startsWith('people:') && getTask(row, { ...col, key: col.key.replace('people:', 'days:') }) === null
 
 const parallelOf = (t: Task) => t.parallelPct ?? doc.value.parallelPct ?? DEFAULT_PARALLEL_PCT
 
@@ -483,7 +527,7 @@ function taskHint(row: GridRow, col: GridColumn) {
   if (!c || c.kind !== 'people') return undefined
   const d = t.demands.find(x => x.groupId === c.group.id)
   const team = c.group.name || 'this team'
-  if (!d) return `Enter person-days for ${team} first.`
+  if (!d) return `Enter the effort for ${team} first.`
   if (!(d.people > 0) || !(d.effort >= 0)) return undefined
   const days = taskDays(d.effort, d.people, parallelOf(t))
   const used = days * d.people
@@ -603,7 +647,7 @@ function onDepsHide() {
   tasksGrid.value?.focus()
 }
 
-const TASKS_HELP = 'For each team, person-days is the work for one person alone and max people is the most people on it at '
+const TASKS_HELP = 'For each team, effort is the work in person-days for one person alone, and max is the most people on it at '
   + 'once. People go to tasks by priority and move on when a task is done. Only the parallel share of the work splits '
   + 'between people: 20 person-days with 2 people at 80% takes 12 working days, not 10.'
 </script>
@@ -636,9 +680,18 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
         <header class="ui-card-head"><h3>Teams</h3></header>
         <DataGrid ref="groupsGrid" :changed="base ? tipOf(groupDiff) : undefined" :base="base ? wasOf(groupDiff) : undefined" :reset="base ? resetGroup : undefined"
                   label="Teams" :columns="groupColumns" :rows="groupRows" :get="getGroup" :set="setGroup" :error="errorOf"
+                  :hint="groupHint" :copy-text="groupCopy"
                   :readonly="readOnly ? allReadonly : undefined" :create="readOnly ? undefined : createGroup"
                   :remove="readOnly ? undefined : removeGroups" :move="readOnly ? undefined : moveGroups"
-                  new-placeholder="Add a team" />
+                  new-placeholder="Add a team" @edit-custom="editGroupCustom">
+          <template #[`cell-${CHANGES_COL}`]="{ row }">
+            <span class="deps">
+              <span v-for="c in changeChips(groupById(row.id)!)" :key="c.key" class="dep">
+                <strong>{{ c.delta }}</strong> {{ c.date }}
+              </span>
+            </span>
+          </template>
+        </DataGrid>
       </section>
       <section class="ui-card">
         <header class="ui-card-head">
@@ -685,7 +738,7 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
       <DataGrid v-else ref="tasksGrid" :changed="base ? tipOf(taskDiff) : undefined" :base="base ? wasOf(taskDiff) : undefined"
                 :reset="base ? resetTask : undefined"
                 label="Tasks" :columns="taskColumns"
-                :rows="taskRows" :get="getTask" :set="setTask" :readonly="taskReadonly" :error="errorOf" :hint="taskHint"
+                :rows="taskRows" :get="getTask" :set="setTask" :readonly="taskReadonly" :idle="idleTask" :error="errorOf" :hint="taskHint"
                 :copy-text="depsText" :create="locked ? undefined : createTask" :remove="locked ? undefined : removeTasks"
                 :move="locked ? undefined : moveTasks" :row-actions="locked ? undefined : taskActions"
                 new-placeholder="Add a task" max-height="calc(100vh - 220px)" @edit-custom="editCustom">
@@ -699,6 +752,8 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
         </template>
       </DataGrid>
     </section>
+
+    <TeamSizePopover ref="sizePop" @hide="groupsGrid?.focus()" />
 
     <Popover ref="keysPop">
       <table class="keys">
@@ -730,8 +785,9 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
 .field :deep(.parallel-input) { width: 4.5rem; }
 .lock { font-size: 0.75rem; }
 .only-changed { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; font-size: 0.85rem; color: var(--p-text-muted-color); cursor: pointer; }
-.inputs-top { display: grid; grid-template-columns: minmax(300px, 2fr) minmax(480px, 5fr); gap: 16px; align-items: start; }
-@media (max-width: 1240px) { .inputs-top { grid-template-columns: minmax(0, 1fr); } }
+/* Teams as wide as their columns; projects take the rest. */
+.inputs-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1280px) { .inputs-top { grid-template-columns: minmax(0, 1fr); } }
 .empty { margin: 0; padding: 12px 16px 16px; color: var(--p-text-muted-color); border-top: 1px solid var(--p-content-border-color); }
 .search {
   display: inline-flex;
@@ -752,9 +808,11 @@ const TASKS_HELP = 'For each team, person-days is the work for one person alone 
 .keys { border-collapse: collapse; font-size: 0.8rem; }
 .keys td { padding: 3px 6px; white-space: nowrap; }
 .keys td:first-child { text-align: right; }
-.deps { display: inline-flex; gap: 4px; overflow: hidden; }
+/* width 0 + min-width 100%: the chips never widen the column; what doesn't fit is cut off. */
+.deps { display: flex; gap: 4px; overflow: hidden; width: 0; min-width: 100%; }
 .dep {
   padding: 0 7px;
+  white-space: nowrap;
   border-radius: var(--radius);
   background: var(--p-content-hover-background);
   border: 1px solid var(--p-content-border-color);

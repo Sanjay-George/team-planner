@@ -12,6 +12,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import ing.master.teamplanner.api.Dtos.HolidayDto;
+import ing.master.teamplanner.api.Dtos.SizeStep;
 import ing.master.teamplanner.service.ProblemBuilder;
 import ing.master.teamplanner.service.ResultBuilder;
 import ing.master.teamplanner.solver.ScheduleSimulator.Segment;
@@ -331,5 +332,68 @@ class ScheduleSimulatorTest {
         // 10 working days with a week off in between: three weeks.
         assertEquals(TestScenarios.MONDAY.plusWeeks(2).plusDays(4), result.endDate());
         assertEquals(1, result.holidays().size());
+    }
+
+    @Test
+    void hireJoinsRunningWorkOnTheirFirstDay() {
+        var s = new TestScenarios();
+        UUID dev = s.group("dev", "1");
+        s.sizeFrom(dev, TestScenarios.MONDAY.plusWeeks(1), "2"); // day 5
+        UUID p = s.project("p", 1);
+        UUID a = s.task(p, "a", List.of(), d(dev, "20", "2"));
+
+        var r = run(s, a);
+        // 5 person-days alone, then the other 15 with two: 8 more days, not 15.
+        assertEquals(12, r.end()[s.index(a)]);
+        assertEquals(List.of(new Segment(0, 0, 0, 4, 1), new Segment(0, 0, 5, 12, 2)), segmentsOf(r, 0));
+    }
+
+    @Test
+    void teamWithoutPeopleWaitsForItsFirstHire() {
+        var s = new TestScenarios();
+        UUID fe = s.group("fe", "0");
+        s.sizeFrom(fe, TestScenarios.MONDAY.plusWeeks(2), "1"); // day 10
+        UUID p = s.project("p", 1);
+        UUID a = s.task(p, "a", List.of(), d(fe, "5", "1"));
+        UUID b = s.task(p, "b", List.of(a), d(fe, "5", "1"));
+
+        var r = run(s, a, b);
+        assertEquals(0, r.unfinished());
+        assertEquals(10, r.start()[s.index(a)]);
+        assertEquals(19, r.end()[s.index(b)]);
+    }
+
+    @Test
+    void whenSomeoneLeavesTheWorkByPriorityKeepsThem() {
+        var s = new TestScenarios();
+        UUID dev = s.group("dev", "2");
+        s.sizeFrom(dev, TestScenarios.MONDAY.plusWeeks(1), "1");
+        UUID p = s.project("p", 1);
+        UUID a = s.task(p, "a", List.of(), d(dev, "10", "1"));
+        UUID b = s.task(p, "b", List.of(), d(dev, "10", "1"));
+
+        var r = run(s, a, b);
+        assertEquals(9, r.end()[s.index(a)]);
+        // b pauses from day 5 until a is done, then finishes its last 5 person-days.
+        assertEquals(List.of(new Segment(1, 0, 0, 4, 1), new Segment(1, 0, 10, 14, 1)), segmentsOf(r, 1));
+    }
+
+    @Test
+    void sizeChangesOnWeekendsOrBeforeTheStartCountFromTheNextWorkingDay() {
+        var s = new TestScenarios();
+        UUID dev = s.group("dev", "1");
+        s.sizeFrom(dev, TestScenarios.MONDAY.minusDays(10), "2"); // before the start: 2 from day 0
+        s.sizeFrom(dev, TestScenarios.MONDAY.plusDays(5), "3"); // Saturday: 3 from Monday, day 5
+        UUID p = s.project("p", 1);
+        UUID a = s.task(p, "a", List.of(), d(dev, "40", "3"));
+
+        var r = run(s, a);
+        assertEquals(List.of(new Segment(0, 0, 0, 4, 2), new Segment(0, 0, 5, 14, 3)), segmentsOf(r, 0));
+
+        var built = ProblemBuilder.build(s.doc(), null);
+        var dev0 = ResultBuilder.build(built, built.initialOrder()).groups().get(0);
+        assertEquals(2.0, dev0.capacity());
+        assertEquals(List.of(new SizeStep(TestScenarios.MONDAY, 0, 2),
+                new SizeStep(TestScenarios.MONDAY.plusWeeks(1), 5, 3)), dev0.sizes());
     }
 }

@@ -1,6 +1,7 @@
 package ing.master.teamplanner.service;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -15,6 +16,7 @@ import ing.master.teamplanner.api.Dtos.GroupDto;
 import ing.master.teamplanner.api.Dtos.HolidayDto;
 import ing.master.teamplanner.api.Dtos.ProjectDto;
 import ing.master.teamplanner.api.Dtos.ScenarioDoc;
+import ing.master.teamplanner.api.Dtos.SizeChangeDto;
 import ing.master.teamplanner.api.Dtos.TaskDto;
 
 public final class ScenarioValidator {
@@ -56,6 +58,17 @@ public final class ScenarioValidator {
             }
             if (g.capacity() == null || g.capacity().signum() < 0 || !whole(g.capacity())) {
                 errors.add(label + ": size must be 0 or more whole people.");
+            }
+            Set<LocalDate> dates = new HashSet<>();
+            for (SizeChangeDto c : list(g.changes())) {
+                if (c.from() == null) {
+                    errors.add(label + ": a size change has no date.");
+                } else if (!dates.add(c.from())) {
+                    errors.add(label + ": two size changes on " + c.from() + ".");
+                }
+                if (c.size() == null || c.size().signum() < 0 || !whole(c.size())) {
+                    errors.add(label + ": size from " + c.from() + " must be 0 or more whole people.");
+                }
             }
         }
 

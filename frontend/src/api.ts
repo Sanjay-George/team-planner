@@ -1,6 +1,9 @@
 // Mirrors backend Dtos.java
 
-export interface Group { id: string; key: string; name: string; capacity: number }
+/** {@code capacity}: the team size when the plan starts; {@code changes}: its size from later dates on, by date. */
+export interface Group { id: string; key: string; name: string; capacity: number; changes: SizeChange[] }
+/** From {@code from} on, the team has {@code size} people: someone joins or leaves. */
+export interface SizeChange { from: string; size: number }
 /** {@code excluded}: B leaves the project out, with all its tasks. */
 export interface Project {
   id: string; key: string; name: string; priority: number
@@ -63,7 +66,13 @@ export interface ProjectResult {
   deadline: string | null; lateDays: number | null
 }
 export interface LoadSegment { from: string; to: string; fromDay: number; toDay: number; people: number }
-export interface GroupLoad { groupId: string; groupKey: string; name: string; capacity: number; load: LoadSegment[] }
+/** {@code capacity}: the team size on day 0; {@code sizes}: its size over time, missing in runs saved before sizes could change. */
+export interface GroupLoad {
+  groupId: string; groupKey: string; name: string; capacity: number; load: LoadSegment[]
+  sizes?: SizeStep[] | null
+}
+/** The team has {@code size} people from working day {@code fromDay} on, until the next step. */
+export interface SizeStep { from: string; fromDay: number; size: number }
 export interface PlanResult {
   score: string; feasible: boolean; startDate: string; endDate: string | null; unfinishedTasks: number
   tasks: TaskResult[]; projects: ProjectResult[]; groups: GroupLoad[]
