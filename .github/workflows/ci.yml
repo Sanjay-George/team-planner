@@ -1,0 +1,180 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Weekly, so new CVEs in code that hasn't changed still turn the build red.
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TRIVY_VERSION: v0.77.0
+
+# Actions are pinned to commit SHAs, because a tag can be re-pointed at other code. Dependabot keeps them current.
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      # Same database the tests use locally (application.properties, %test profile).
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: teamplanner_test
+          POSTGRES_USER: planner
+          POSTGRES_PASSWORD: planner
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U planner -d teamplanner_test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - run: mvn -B -ntp verify
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: surefire-reports
+          path: backend/target/surefire-reports/
+          retention-days: 7
+
+  frontend:
+    name: Frontend typecheck and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build # vue-tsc typecheck, then vite build
+
+  repo-scan:
+    name: Trivy repo scan (npm deps, secrets, Dockerfile)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          # Java dependencies are scanned as the jars inside the image (container job). Scanning pom.xml would make
+          # Trivy resolve the Quarkus BOM from Maven Central, which rate-limits CI runners.
+          skip-files: backend/pom.xml
+          exit-code: "1"
+          hide-progress: true
+
+  container:
+    name: Container image (build, Trivy scan, smoke test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      IMAGE: team-planner:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: ${{ env.IMAGE }}
+          # The final stage runs `apk upgrade`, so always pull a fresh base and never reuse a stale upgrade layer.
+          pull: true
+          no-cache-filters: runtime
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Trivy image scan (OS packages and Java jars)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          hide-progress: true
+
+      # Runs even when the scan fails, so one red check doesn't hide the other.
+      - name: Smoke test the image against Postgres
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          docker network create smoke
+          docker run -d --name db --network smoke \
+            -e POSTGRES_DB=teamplanner -e POSTGRES_USER=planner -e POSTGRES_PASSWORD=planner \
+            --health-cmd "pg_isready -U planner -d teamplanner" --health-interval 2s \
+            postgres:17-alpine
+          until [ "$(docker inspect -f '{{.State.Health.Status}}' db)" = healthy ]; do sleep 1; done
+
+          docker run -d --name app --network smoke -p 8080:8080 \
+            -e QUARKUS_DATASOURCE_JDBC_URL=jdbc:postgresql://db:5432/teamplanner \
+            -e QUARKUS_DATASOURCE_USERNAME=planner -e QUARKUS_DATASOURCE_PASSWORD=planner \
+            -e SOLVER_TIME_LIMIT=5s -e SOLVER_UNIMPROVED_LIMIT=2s \
+            "$IMAGE"
+
+          echo "Waiting for the app to be ready"
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:8080/q/health/ready >/dev/null 2>&1 && break
+            [ "$i" = 60 ] && { echo "App never became ready"; exit 1; }
+            sleep 2
+          done
+
+          echo "UI is served"
+          curl -fsS http://localhost:8080/ | grep -q '<title>Delivery Planner</title>'
+
+          echo "Flyway migrations ran and the API works: create the sample plan and read it back"
+          id=$(curl -fsS -X POST http://localhost:8080/api/scenarios/sample | jq -r .id)
+          curl -fsS "http://localhost:8080/api/scenarios/$id" | jq -e '.name == "Sample roadmap" and (.tasks | length) > 0' >/dev/null
+          curl -fsS http://localhost:8080/api/scenarios | jq -e --arg id "$id" 'any(.[]; .id == $id)' >/dev/null
+
+          echo "The solver plans it: every task gets a date"
+          run=$(curl -fsS -X POST -H 'Content-Type: application/json' -d '{}' \
+            "http://localhost:8080/api/scenarios/$id/solve" | jq -r .runId)
+          for i in $(seq 1 30); do
+            status=$(curl -fsS "http://localhost:8080/api/runs/$run" | jq -r .run.status)
+            [ "$status" != SOLVING ] && break
+            sleep 1
+          done
+          curl -fsS "http://localhost:8080/api/runs/$run" \
+            | jq -e '.run.status == "DONE" and .result.feasible and .result.unfinishedTasks == 0' >/dev/null \
+            || { echo "Plan run ended as $status"; exit 1; }
+          echo "Smoke test passed"
+
+      - name: App logs
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: docker logs app 2>&1 | tail -200 || true

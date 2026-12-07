@@ -15,8 +15,12 @@ COPY --from=frontend /src/dist ./src/main/resources/META-INF/resources
 # The cache mount keeps ~/.m2 between builds, so only the first build downloads dependencies.
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package -DskipTests
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:21-jre-alpine AS runtime
+# Pick up Alpine security fixes released after the base image was built.
+RUN apk upgrade --no-cache
 WORKDIR /app
 COPY --from=backend /src/target/quarkus-app/ ./
+# Run as an unprivileged user; numeric so Kubernetes runAsNonRoot can check it.
+USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "quarkus-run.jar"]
