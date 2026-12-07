@@ -45,6 +45,8 @@ services:
       <<: [*db-env, *solver-env]
       # Profile-specific env var; outranks the plain QUARKUS_DATASOURCE_JDBC_URL in the test profile
       _TEST_QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://db:5432/teamplanner_test
+      # First start on an empty database: add a sample plan and plan it
+      SEED_SAMPLE: ${SEED_SAMPLE:-true}
     ports:
       - "${API_PORT:-58080}:8080"
       - "127.0.0.1:${DEBUG_PORT:-55005}:5005"
