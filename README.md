@@ -1,7 +1,6 @@
 # Delivery Planner
 
-**Delivery Planner** shows when projects that share the same teams will realistically finish, and how to deliver
-them sooner.
+**Delivery Planner** shows when projects that share the same teams will realistically finish, and how to deliver them efficiently.
 
 It answers questions like:
 
@@ -9,8 +8,7 @@ It answers questions like:
 - **Where would more people help?** How many people to add, in which team, and which projects finish sooner.
 - **What happens if priorities change?** Which deliveries move, and by how much.
 
-Add up to five scenarios per plan with different team sizes, estimates, priorities or deadlines, and compare finish
-dates and missed deadlines side by side.
+Add up to five scenarios per plan with different team sizes, estimates, priorities or deadlines, and compare finish dates and missed deadlines side by side.
 
 ## Prerequisites
 
@@ -18,8 +16,6 @@ dates and missed deadlines side by side.
 |---|---|---|
 | [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker Engine with Compose) | Runs the database, API and UI | `docker compose version` |
 | `make` | Runs the commands below. Already on macOS and Linux. Without it, run `docker compose --profile dev up` instead of `make dev`. | `make --version` |
-
-Nothing else: Java, Maven, Node and Postgres all run inside containers.
 
 ## Quick start
 
@@ -29,8 +25,7 @@ make dev
 
 Open http://localhost:55173. The UI is ready when the API logs `Listening on: http://0.0.0.0:8080`.
 
-The first start adds **Sample roadmap** and plans it, so you can look around straight away. It comes with three
-scenarios, one per question: **+1 Dev**, **+1 QA** and **Billing first**.
+The first start adds **Sample roadmap** and plans it, so you can look around straight away.
 
 To plan your own work:
 
