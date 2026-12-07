@@ -30,6 +30,22 @@ class ScenarioApiTest {
     }
 
     @Test
+    void sampleWithScenariosHasOneScenarioPerQuestion() {
+        JsonPath plan = given().post("/api/scenarios/sample?scenarios=true").then().statusCode(200).extract().jsonPath();
+        String id = plan.getString("id");
+        assertEquals(List.of(3.0), plan.getList("groups.find { it.name == 'Dev' }.changes.size", Double.class));
+
+        JsonPath alts = alternatives(id);
+        assertEquals(List.of("+1 Dev", "+1 QA", "Billing first"), alts.getList("name"));
+        assertEquals(List.of(1, 2, 3), alts.getList("slot"));
+        assertEquals(3.0, alts.getDouble("[0].groups.find { it.name == 'Dev' }.capacity"));
+        assertEquals(List.of(4.0), alts.getList("[0].groups.find { it.name == 'Dev' }.changes.size", Double.class));
+        assertEquals(2.0, alts.getDouble("[1].groups.find { it.name == 'QA' }.capacity"));
+        assertEquals(1, alts.getInt("[2].projects.find { it.name == 'Billing integration' }.priority"));
+        assertEquals(2, alts.getInt("[2].projects.find { it.name == 'Customer portal relaunch' }.priority"));
+    }
+
+    @Test
     void cycleIsRejectedWithNames() {
         Map<String, Object> doc = sample().getMap("");
         List<Map<String, Object>> tasks = (List<Map<String, Object>>) doc.get("tasks");

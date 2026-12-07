@@ -11,6 +11,7 @@ import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.QueryParam;
 
 import ing.master.teamplanner.api.Dtos.CloneScenario;
 import ing.master.teamplanner.api.Dtos.CreateScenario;
@@ -19,6 +20,7 @@ import ing.master.teamplanner.api.Dtos.RunSummary;
 import ing.master.teamplanner.api.Dtos.ScenarioDoc;
 import ing.master.teamplanner.api.Dtos.ScenarioSummary;
 import ing.master.teamplanner.api.Dtos.SolveRequest;
+import ing.master.teamplanner.service.SampleSeeder;
 import ing.master.teamplanner.service.ScenarioService;
 import ing.master.teamplanner.service.SolveService;
 
@@ -31,6 +33,9 @@ public class ScenarioResource {
     @Inject
     SolveService solver;
 
+    @Inject
+    SampleSeeder seeder;
+
     @GET
     public List<ScenarioSummary> list() {
         return scenarios.list();
@@ -41,10 +46,11 @@ public class ScenarioResource {
         return scenarios.create(req);
     }
 
+    /** {@code scenarios=true} adds the sample's scenarios too. */
     @POST
     @Path("/sample")
-    public ScenarioDoc sample() {
-        return scenarios.createSample();
+    public ScenarioDoc sample(@QueryParam("scenarios") boolean withScenarios) {
+        return seeder.create(withScenarios);
     }
 
     @GET
