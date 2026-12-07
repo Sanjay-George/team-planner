@@ -15,7 +15,7 @@ COPY --from=frontend /src/dist ./src/main/resources/META-INF/resources
 # The cache mount keeps ~/.m2 between builds, so only the first build downloads dependencies.
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package -DskipTests
 
-FROM eclipse-temurin:21-jre-alpine AS runtime
+FROM eclipse-temurin:25-jre-alpine AS runtime
 # Pick up Alpine security fixes released after the base image was built.
 RUN apk upgrade --no-cache
 WORKDIR /app
