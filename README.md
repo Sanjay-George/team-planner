@@ -2,10 +2,7 @@
 
 **Delivery Planner** shows when projects that share the same teams will realistically finish, and how to deliver them efficiently.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png">
-  <img src="docs/screenshots/hero.png" alt="The +1 Dev scenario compared with Base: everything is done 9 working days earlier, each project's finish moves forward, and the timeline overlays both plans task by task with team load underneath.">
-</picture>
+<img src="docs/screenshots/hero.png" alt="The +1 Dev scenario compared with Base: everything is done 9 working days earlier, each project's finish moves forward, and the timeline overlays both plans task by task with team load underneath.">
 
 <sub>Sample Illustration: One more developer finishes everything 9 working days earlier.</sub>
 
