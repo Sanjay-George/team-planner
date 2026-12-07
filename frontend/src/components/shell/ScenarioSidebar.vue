@@ -84,9 +84,9 @@ function nextMode() {
 <template>
   <aside class="sidebar" :class="{ collapsed }">
     <div class="brand-row">
-      <router-link v-tooltip.right="collapsed ? 'Team Planner' : undefined" to="/" class="brand">
+      <router-link v-tooltip.right="collapsed ? 'Delivery Planner' : undefined" to="/" class="brand">
         <span class="logo"><i class="pi pi-th-large" /></span>
-        <span v-if="!collapsed">Team Planner</span>
+        <span v-if="!collapsed">Delivery Planner</span>
       </router-link>
       <Button v-if="!collapsed" v-tooltip.bottom="'Collapse the sidebar'" icon="pi pi-angle-double-left" text
               size="small" severity="secondary" aria-label="Collapse the sidebar" @click="collapsed = true" />
