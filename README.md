@@ -4,7 +4,7 @@
 
 <img src="docs/screenshots/hero.png" alt="The +1 Dev scenario compared with Base: everything is done 9 working days earlier, each project's finish moves forward, and the timeline overlays both plans task by task with team load underneath.">
 
-<sub>Sample Illustration: One more developer finishes everything 9 working days earlier.</sub>
+<sub>Sample Illustration: Adding one developer finishes all projects 9 working days earlier.</sub>
 
 It answers questions like:
 
