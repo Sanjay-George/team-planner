@@ -80,3 +80,7 @@ All host ports are overridable in `.env` (see `.env.example`). Defaults are deli
   on, Overview compares each with the plan (never with each other): finish, deadlines, changes, project finish dates
   and team load; the best up-to-date one has the fewest missed deadlines, then the earliest finish.
 - **Names** — the UI says *plan* and *scenario*; the code and API say `scenario` and `alternative`.
+
+## License
+
+[MIT](LICENSE)
