@@ -19,7 +19,7 @@
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <quarkus.platform.version>3.39.4</quarkus.platform.version>
+    <quarkus.platform.version>4.0.1</quarkus.platform.version>
     <timefold.version>2.7.0</timefold.version>
     <!-- Ahead of the Quarkus BOM to pick up Jackson security fixes before Quarkus ships them. Drop once Quarkus
          manages this version or newer. -->
