@@ -118,6 +118,7 @@ Three questions from the **Sample roadmap** that `make dev` adds on first start,
 - All ports can be changed in `.env` (see `.env.example`).
 - The UI says *plan* and *scenario*; the code and API say `scenario` and `alternative`.
 - A production image (UI and API in one) is drafted in `Dockerfile` but not finished.
+- CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the backend tests and the frontend build, scans the repo and the production image with [Trivy](https://trivy.dev) (fails on fixable HIGH/CRITICAL findings), and smoke-tests that image against Postgres, including a plan run.
 
 
 ## License
