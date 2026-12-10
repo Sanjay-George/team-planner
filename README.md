@@ -13,7 +13,7 @@ It answers questions like:
 - **Where would more people help?** How many people to add, in which team, and which projects finish sooner.
 - **What happens if priorities change?** Which deliveries move, and by how much.
 
-Add up to five scenarios per plan with different team sizes, estimates, priorities or deadlines, and compare finish dates and missed deadlines side by side.
+Add up to 4 scenarios per plan with different team sizes, estimates, priorities or deadlines, and compare finish dates and missed deadlines side by side.
 
 See more [sample use cases](#sample-use-cases).
 
