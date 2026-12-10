@@ -1,6 +1,7 @@
 # Delivery Planner
 
-**Delivery Planner** shows when projects that share the same teams will realistically finish, and how to deliver them efficiently.
+A simple tool to help plan project delivery within dynamic teams, built with Timefold Solver.
+
 
 <img src="docs/screenshots/hero.png" alt="The +1 Dev scenario compared with Base: everything is done 9 working days earlier, each project's finish moves forward, and the timeline overlays both plans task by task with team load underneath.">
 
